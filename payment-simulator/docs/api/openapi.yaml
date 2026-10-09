@@ -41,9 +41,11 @@ paths:
                   maxLength: 100
                 password:
                   type: string
-                  example: Secret@123
-                  minLength: 1
-                  maxLength: 72
+                  example: Example@12345
+                  description: Chỉ dùng ASCII không có khoảng trắng; cần chữ hoa, chữ số và ký tự đặc biệt.
+                  pattern: '^(?=.*[A-Z])(?=.*[0-9])(?=.*[^A-Za-z0-9])[\x21-\x7E]{8,20}$'
+                  minLength: 8
+                  maxLength: 20
                   writeOnly: true
       responses:
         '200':

@@ -57,6 +57,20 @@ class RetailIntegrationTest {
             .header("Idempotency-Key",key).contentType("application/json").content(json.writeValueAsString(body)))
             .andExpect(status().is(status)).andReturn().getResponse().getContentAsString());
     }
+    @Test void loginIgnoresSurroundingUsernameWhitespaceButPreservesPassword()throws Exception{
+        for(String username:List.of("admin","admin "," admin ","\tadmin\n")) {
+            mvc.perform(post("/api/v1/auth/login").contentType("application/json")
+                .content(json.writeValueAsString(Map.of("username",username,"password","IntegrationOnly123!"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.username").value("admin"))
+                .andExpect(jsonPath("$.user.id").value("10000000-0000-0000-0000-000000000001"));
+        }
+        mvc.perform(post("/api/v1/auth/login").contentType("application/json")
+            .content(json.writeValueAsString(Map.of("username","admin ","password","IntegrationOnly123! "))))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("INVALID_PASSWORD_FORMAT"));
+        mvc.perform(post("/api/v1/auth/login").contentType("application/json")
+            .content(json.writeValueAsString(Map.of("username","   ","password","IntegrationOnly123!"))))
+            .andExpect(status().isBadRequest());
+    }
     @Test void retailEndToEndAndReplay()throws Exception{
         String key=UUID.randomUUID().toString();String id=submit(key,body("500000"),202).get("executionId").asText();
         JsonNode completed=null;
@@ -75,6 +89,13 @@ class RetailIntegrationTest {
         mvc.perform(post("/api/v1/executions/resolve").header("Authorization","Bearer "+token).header("Idempotency-Key",key))
             .andExpect(status().isOk()).andExpect(jsonPath("$.executionId").value(id));
         submit(key,body("500001"),409);
+    }
+    @Test void demoAssetsArePublicButExecutionDataRequiresLogin()throws Exception{
+        mvc.perform(get("/index.html")).andExpect(status().isOk())
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("ACQ")));
+        mvc.perform(get("/demo.js")).andExpect(status().isOk());
+        mvc.perform(get("/demo.css")).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/executions")).andExpect(status().isUnauthorized());
     }
     @Test void validationRejectsOverflowAndIdentityInjection()throws Exception{
         submit(UUID.randomUUID().toString(),body("9223372036854775808"),400);

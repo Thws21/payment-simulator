@@ -22,6 +22,10 @@ public class ApiErrors {
         MethodArgumentTypeMismatchException.class, org.springframework.web.bind.MissingRequestHeaderException.class,
         org.springframework.web.bind.MissingServletRequestParameterException.class})
     ResponseEntity<?> invalid(Exception ex) {
+        if (ex instanceof MethodArgumentNotValidException validation
+            && validation.getBindingResult().getFieldError("password") != null) {
+            return ResponseEntity.badRequest().body(body("INVALID_PASSWORD_FORMAT", PasswordPolicy.MESSAGE));
+        }
         return ResponseEntity.badRequest().body(body("INVALID_REQUEST", "Dữ liệu yêu cầu không hợp lệ"));
     }
 }

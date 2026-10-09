@@ -3,7 +3,8 @@ FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /app
 COPY pom.xml .
 COPY src ./src
-RUN mvn -B -DskipTests package
+# Giữ thư viện đã tải qua các lần build, kể cả khi mạng ngắt làm build thất bại.
+RUN --mount=type=cache,id=acq-maven-repository,target=/root/.m2/repository,sharing=locked mvn -B -DskipTests package
 
 # Giai đoạn chạy: chỉ mang JAR vào image.
 FROM eclipse-temurin:21-jre

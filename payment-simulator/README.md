@@ -7,7 +7,7 @@ Java 21 + Spring Boot 3.5.16 + PostgreSQL + Flyway. Luồng:
 Chống trùng theo người dùng + khóa, hash do server tính. Resolve chỉ đọc. TESTER chỉ xem execution của mình; ADMIN xem mọi execution.
 Snapshot, sự kiện, bản tin MOCK_JSON đã giới hạn dữ liệu và send_attempt được lưu.
 
-Chưa có mobile app, ISO 8583, kết nối WAY4, Cash/Balance/Reversal hoặc API quản trị/test engine.
+Có giao diện web demo Retail/MOCK tại http://localhost:8080/. Chưa có mobile app, ISO 8583, kết nối WAY4, Cash/Balance/Reversal hoặc API quản trị/test engine.
 OpenAPI mô tả đích MVP; trường x-implementation-status phân biệt endpoint đã có và dự kiến.
 Không gọi bản tin MOCK_JSON là bằng chứng tương thích ISO/WAY4.
 
@@ -22,7 +22,7 @@ Từ thư mục payment-simulator:
 ```powershell
 Copy-Item .env.example .env
 ```
-Sửa .env bằng giá trị riêng. JWT secret ít nhất 32 byte. Mật khẩu bootstrap ít nhất 12 ký tự, tối đa 72 byte UTF-8.
+Sửa .env bằng giá trị riêng. JWT secret ít nhất 32 byte. Mật khẩu gồm 8–20 ký tự ASCII, có ít nhất một chữ hoa, một chữ số và một ký tự đặc biệt; không có dấu hoặc khoảng trắng. Quy tắc áp dụng cho bootstrap và đăng nhập.
 ```powershell
 docker compose --env-file .env -f infra/compose.yaml up -d --build
 docker compose --env-file .env -f infra/compose.yaml logs backend
@@ -51,6 +51,15 @@ mvn spring-boot:run
 Nếu chạy backend trực tiếp, chỉ khởi động service db trong Compose để không tranh cổng 8080.
 
 ## 4. Demo bằng API
+### Demo trực quan bằng trình duyệt
+Sau khi build và khởi động Compose, mở http://localhost:8080/.
+Đăng nhập bằng tester/admin và mật khẩu bootstrap, chọn hồ sơ/POS, nhập số tiền rồi xác nhận gửi.
+Trang hiển thị kết quả, timeline và lịch sử có phân trang. ADMIN xem lịch sử của mọi người dùng theo quyền backend.
+Giao diện dùng HTML/CSS/JavaScript trong `backend/src/main/resources/static/`, cùng địa chỉ backend nên không cần cài frontend hoặc cấu hình CORS.
+Token chỉ giữ trong bộ nhớ; tải lại trang cần đăng nhập lại. Yêu cầu và khóa chống trùng lưu trong localStorage theo ID người dùng trước khi gửi; sau khi đăng nhập lại có thể tra cứu yêu cầu đã lưu.
+Timeout/mất kết nối không tự phát lại. Tra cứu chưa tìm thấy không chứng minh yêu cầu chưa được tiếp nhận; tiếp tục tra cứu thay vì tạo lại giao dịch.
+
+### Demo bằng PowerShell
 Mở PowerShell khác tại thư mục payment-simulator:
 ```powershell
 $env:ACQ_BOOTSTRAP_PASSWORD = "<mật khẩu demo của bạn>"

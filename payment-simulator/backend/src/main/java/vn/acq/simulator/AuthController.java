@@ -3,6 +3,7 @@ package vn.acq.simulator;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -26,10 +27,13 @@ public class AuthController {
         this.db=db; this.passwords=passwords; this.encoder=encoder;
         this.dummyHash=passwords.encode(UUID.randomUUID().toString());
     }
-    public record Login(@NotBlank @Size(max=100) String username, @NotBlank @Size(max=72) String password) {}
+    public record Login(@NotBlank @Size(max=100) String username,
+                        @NotBlank @Pattern(regexp=PasswordPolicy.PATTERN, message=PasswordPolicy.MESSAGE) String password) {}
     @PostMapping("/login")
     public Map<String,Object> login(@Valid @RequestBody Login request) {
-        var users=db.queryForList("SELECT id,username,password_hash,role,active FROM app_users WHERE username=?",request.username());
+        // Bỏ khoảng trắng ở hai đầu tên đăng nhập; giữ nguyên mật khẩu người dùng nhập.
+        String username=request.username().strip();
+        var users=db.queryForList("SELECT id,username,password_hash,role,active FROM app_users WHERE username=?",username);
         var user=users.isEmpty()?null:users.getFirst();
         String hash=user==null?dummyHash:user.get("password_hash").toString();
         if (!passwords.matches(request.password(),hash) || user==null || !Boolean.TRUE.equals(user.get("active")))
@@ -46,8 +50,8 @@ public class AuthController {
         return args -> {
             // Chỉ thiết lập mật khẩu cho tài khoản demo chưa khởi tạo; không reset khi restart.
             if (!password.isEmpty()) {
-                if(password.length()<12 || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>72)
-                    throw new IllegalStateException("Mật khẩu bootstrap cần từ 12 ký tự và không quá 72 byte");
+                if(!PasswordPolicy.valid(password))
+                    throw new IllegalStateException(PasswordPolicy.MESSAGE);
                 db.update("UPDATE app_users SET password_hash=? WHERE password_hash='!BOOTSTRAP_REQUIRED!'",
                     passwords.encode(password));
             }

@@ -46,6 +46,8 @@ public class SecurityConfig {
         http.csrf(c -> c.disable())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(a -> a
+                // Trang demo công khai; dữ liệu API vẫn yêu cầu Bearer token.
+                .requestMatchers(HttpMethod.GET, "/", "/index.html", "/demo.css", "/demo.js").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated())

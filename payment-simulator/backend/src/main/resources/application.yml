@@ -1,0 +1,24 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:55433/acq_simulator}
+    username: ${DB_USER:acq}
+    password: ${DB_PASSWORD}
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  flyway:
+    locations: classpath:db/migration
+server:
+  port: ${PORT:8080}
+  error:
+    include-message: never
+acq:
+  jwt-secret: ${ACQ_JWT_SECRET}
+  bootstrap-password: ${ACQ_BOOTSTRAP_PASSWORD:}
+  worker-enabled: ${ACQ_WORKER_ENABLED:true}
+
+# Không ghi chi tiết request hoặc token vào log mặc định.
+logging:
+  level:
+    root: INFO
+    org.springframework: INFO

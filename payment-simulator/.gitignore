@@ -1,0 +1,6 @@
+# Không đưa thư viện, bản build và cấu hình bí mật vào Git.
+node_modules/
+target/
+.env
+.env.*
+!.env.example

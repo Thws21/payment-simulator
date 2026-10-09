@@ -1,0 +1,160 @@
+package vn.acq.simulator;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.util.*;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+public class ExecutionService {
+    private final JdbcTemplate db;
+    private final TransactionTemplate tx;
+    private final ObjectMapper json;
+    private final IdempotencyService keys;
+    public ExecutionService(JdbcTemplate db, TransactionTemplate tx, ObjectMapper json, IdempotencyService keys) {
+        this.db=db; this.tx=tx; this.json=json; this.keys=keys;
+    }
+    public record Create(String environment, String transactionType, UUID sourceProfileId, UUID terminalId,
+                         String amountMinor, String currency, String sourceInputMethod, String note) {}
+    public record Submission(boolean created, UUID id) {}
+
+    public UUID activeUser(String subject) {
+        UUID id=UUID.fromString(subject);
+        if(!Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM app_users WHERE id=? AND active)",Boolean.class,id)))
+            throw new ApiException(401,"USER_DISABLED","Tài khoản không còn hoạt động");
+        return id;
+    }
+    private TreeMap<String,Object> canonical(Create r) {
+        if(r.environment()==null || r.transactionType()==null || r.sourceProfileId()==null || r.terminalId()==null)
+            throw new ApiException(400,"INVALID_REQUEST","Thiếu dữ liệu bắt buộc");
+        if(!"MOCK".equals(r.environment()) || !"RETAIL".equals(r.transactionType()))
+            throw new ApiException(422,"SLICE_NOT_SUPPORTED","Slice 1 chỉ hỗ trợ Retail qua MOCK");
+        String currency=r.currency()==null?"VND":r.currency();
+        String input=r.sourceInputMethod()==null?"MANUAL":r.sourceInputMethod();
+        if(!"VND".equals(currency) || !"MANUAL".equals(input))
+            throw new ApiException(400,"INVALID_REQUEST","Slice 1 dùng VND và nhập tay");
+        if(r.amountMinor()==null || !r.amountMinor().matches("^[1-9][0-9]{0,18}$"))
+            throw new ApiException(400,"INVALID_AMOUNT","Số tiền phải là chuỗi số nguyên dương");
+        try { Long.parseLong(r.amountMinor()); }
+        catch(NumberFormatException e) { throw new ApiException(400,"AMOUNT_OUT_OF_RANGE","Số tiền vượt giới hạn bigint"); }
+        String note=r.note()==null?null:r.note().strip();
+        if(note!=null && note.length()>500) throw new ApiException(400,"INVALID_NOTE","Ghi chú tối đa 500 ký tự");
+        TreeMap<String,Object> body=new TreeMap<>();
+        body.put("environment",r.environment());body.put("transactionType",r.transactionType());
+        body.put("sourceProfileId",r.sourceProfileId().toString());body.put("terminalId",r.terminalId().toString());
+        body.put("amountMinor",r.amountMinor());body.put("currency",currency);
+        body.put("sourceInputMethod",input);body.put("note",note);
+        return body;
+    }
+
+    public Submission create(UUID user, String rawKey, Create request) {
+        String key=keys.key(rawKey);
+        TreeMap<String,Object> body=canonical(request);
+        String hash=keys.hash(body);
+        return tx.execute(s -> {
+            // Khóa theo người dùng + khóa chống trùng; tránh hai request cùng tạo execution.
+            db.queryForObject("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",Object.class,user+":"+key);
+            var existing=db.queryForList("SELECT id,request_hash FROM transaction_executions WHERE requested_by=? AND idempotency_key=?",user,key);
+            if(!existing.isEmpty()){
+                if(!hash.equals(existing.getFirst().get("request_hash")))
+                    throw new ApiException(409,"IDEMPOTENCY_CONFLICT","Cùng khóa nhưng khác dữ liệu yêu cầu");
+                return new Submission(false,(UUID)existing.getFirst().get("id"));
+            }
+            // Kiểm tra danh mục sau khi tìm lần cũ: vô hiệu hóa POS không làm mất khả năng phục hồi.
+            var profiles=db.queryForList("SELECT * FROM test_profiles WHERE id=? AND environment='MOCK' AND active FOR SHARE",request.sourceProfileId());
+            var terminals=db.queryForList("""
+                SELECT t.*,m.code AS merchant_code,m.name AS merchant_name
+                FROM terminals t JOIN merchants m ON m.id=t.merchant_id
+                WHERE t.id=? AND t.environment='MOCK' AND t.terminal_type='POS' AND t.active AND m.active
+                FOR SHARE OF t,m
+                """,request.terminalId());
+            if(profiles.isEmpty() || terminals.isEmpty())
+                throw new ApiException(422,"MASTER_DATA_UNAVAILABLE","Hồ sơ hoặc merchant/POS không khả dụng");
+            var bindings=db.queryForList("""
+                SELECT b.* FROM active_configuration_bindings b
+                JOIN connection_versions cv ON cv.id=b.connection_version_id
+                JOIN connection_profiles cp ON cp.id=cv.profile_id
+                WHERE b.environment='MOCK' AND b.transaction_type='RETAIL' AND cp.active FOR SHARE OF b,cp
+                """);
+            if(bindings.isEmpty()) throw new ApiException(422,"CONFIGURATION_MISSING","Chưa có cấu hình MOCK Retail hoạt động");
+            var profile=profiles.getFirst();var terminal=terminals.getFirst();var binding=bindings.getFirst();
+            var snapshot=new LinkedHashMap<String,Object>();
+            snapshot.put("schemaVersion",1);
+            snapshot.put("source",Map.of("profileCode",profile.get("code"),"displayName",profile.get("display_name"),
+                "maskedIdentifier",profile.get("masked_identifier")));
+            snapshot.put("terminal",Map.of("code",terminal.get("code"),"name",terminal.get("name"),
+                "communicationCode",terminal.get("communication_code"),"type","POS"));
+            snapshot.put("merchant",Map.of("code",terminal.get("merchant_code"),"name",terminal.get("merchant_name")));
+            snapshot.put("amount",Map.of("minor",request.amountMinor(),"currency","VND","minorUnits",0));
+            snapshot.put("configuration",Map.of("connectionVersionId",binding.get("connection_version_id"),
+                "templateVersionId",binding.get("message_template_version_id")));
+            UUID id=UUID.randomUUID();
+            db.update("""
+                INSERT INTO transaction_executions(id,environment,transaction_type,requested_by,idempotency_key,
+                request_hash,source_profile_id,terminal_id,terminal_type,connection_version_id,
+                message_template_version_id,amount_minor,currency,request_snapshot,note,business_outcome)
+                VALUES (?,'MOCK','RETAIL',?,?,?,?,?,'POS',?,?,?,'VND',?::jsonb,?,'NOT_EVALUATED')
+                """,id,user,key,hash,request.sourceProfileId(),request.terminalId(),binding.get("connection_version_id"),
+                binding.get("message_template_version_id"),Long.parseLong(request.amountMinor()),encode(snapshot),body.get("note"));
+            event(id,"ACCEPTED",Map.of("environment","MOCK"));
+            return new Submission(true,id);
+        });
+    }
+    public UUID resolve(UUID user,String key) {
+        var rows=db.queryForList("SELECT id FROM transaction_executions WHERE requested_by=? AND idempotency_key=?",user,keys.key(key));
+        if(rows.isEmpty()) throw new ApiException(404,"SUBMISSION_NOT_FOUND_YET","Chưa tìm thấy tại thời điểm tra cứu; không kết luận yêu cầu chưa được tiếp nhận");
+        return (UUID)rows.getFirst().get("id");
+    }
+    public Map<String,Object> owned(UUID id,UUID user,boolean admin) {
+        var rows=db.queryForList("SELECT * FROM transaction_executions WHERE id=? AND (requested_by=? OR ?)",id,user,admin);
+        if(rows.isEmpty()) throw new ApiException(404,"EXECUTION_NOT_FOUND","Không tìm thấy giao dịch");
+        return rows.getFirst();
+    }
+    public Map<String,Object> response(Map<String,Object> row) {
+        Map<String,Object> out=new LinkedHashMap<>();
+        for(String[] pair:new String[][]{{"id","executionId"},{"environment","environment"},{"transaction_type","transactionType"},
+            {"delivery_status","deliveryStatus"},{"business_outcome","businessOutcome"},{"reversal_outcome","reversalOutcome"},
+            {"cash_outcome","cashOutcome"},{"review_status","reviewStatus"},{"response_code","responseCode"},{"version","version"}})
+            out.put(pair[1],row.get(pair[0]));
+        out.put("acceptedAt",time(row.get("accepted_at")));
+        out.put("responseCodeDescription","MOCK_APPROVED".equals(row.get("response_code"))?"Mock chấp nhận giao dịch":null);
+        out.put("actions",Map.of(
+            "recordCashOutcome",Map.of("allowed",false,"reasonCode","NOT_APPLICABLE","reason","Retail không có thao tác trả tiền"),
+            "requestReversal",Map.of("allowed",false,"eligibility","BLOCKED","reasonCode","SLICE_NOT_IMPLEMENTED","reason","Reversal chưa triển khai trong Slice 1")));
+        return out;
+    }
+    public Map<String,Object> detail(UUID id, UUID user,boolean admin) {
+        var row=owned(id,user,admin);var out=response(row);
+        out.put("requestSnapshot",decode(row.get("request_snapshot")));
+        out.put("originalExecutionId",row.get("original_execution_id"));out.put("reversalExecutionId",null);
+        out.put("balanceObservations",List.of());
+        out.put("timeline",db.queryForList("SELECT event_type,occurred_at,details FROM transaction_events WHERE execution_id=? ORDER BY id",id)
+            .stream().map(e->Map.of("eventType",e.get("event_type"),"occurredAt",time(e.get("occurred_at")),"details",decode(e.get("details")))).toList());
+        return out;
+    }
+    public Map<String,Object> history(UUID user, boolean admin,String environment,String type,int page,int size){
+        if(page<0 || size<1 || size>100 || (environment!=null && !Set.of("MOCK","WAY4").contains(environment))
+            || (type!=null && !Set.of("RETAIL","CASH","BALANCE_INQUIRY","REVERSAL").contains(type)))
+            throw new ApiException(400,"INVALID_FILTER","Bộ lọc hoặc phân trang không hợp lệ");
+        String where=" WHERE (requested_by=? OR ?) AND (?::text IS NULL OR environment=?) AND (?::text IS NULL OR transaction_type=?)";
+        Object[] filters={user,admin,environment,environment,type,type};
+        Long count=db.queryForObject("SELECT count(*) FROM transaction_executions"+where,Long.class,filters);
+        var args=new ArrayList<>(Arrays.asList(filters));args.add(size);args.add((long)page*size);
+        var rows=db.queryForList("SELECT * FROM transaction_executions"+where+" ORDER BY accepted_at DESC,id DESC LIMIT ? OFFSET ?",args.toArray());
+        var content=rows.stream().map(r->{
+            var out=response(r);out.put("amountMinor",r.get("amount_minor")==null?null:r.get("amount_minor").toString());
+            out.put("currency",r.get("currency"));out.put("displayStatusLabel",r.get("business_outcome")+" / "+r.get("delivery_status"));
+            out.put("reversalDisplayStatusLabel",null);return out;
+        }).toList();
+        return Map.of("content",content,"totalElements",count,"totalPages",(count+size-1)/size);
+    }
+    public void event(UUID id,String type,Map<String,Object> details){
+        db.update("INSERT INTO transaction_events(execution_id,event_type,occurred_at,details) VALUES (?,?,now(),?::jsonb)",id,type,encode(details));
+    }
+    public String encode(Object value) {try{return json.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException(e);}}
+    public Object decode(Object value) {try{return json.readValue(value.toString(),Object.class);}catch(Exception e){throw new IllegalStateException(e);}}
+    private String time(Object value){return value==null?null:((java.sql.Timestamp)value).toInstant().toString();}
+}

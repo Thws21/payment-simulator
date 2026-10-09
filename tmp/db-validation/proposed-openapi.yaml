@@ -1,0 +1,1051 @@
+openapi: 3.0.3
+info:
+  title: ACQ Transaction Simulator API
+  description: |
+    Bộ API mô phỏng giao dịch thanh toán kết nối hệ thống WAY4 / MOCK.
+    Cung cấp các endpoint phục vụ Mobile App và Web Admin.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local Development Server
+
+security:
+  - BearerAuth: []
+
+paths:
+  # =========================================================================
+  # AUTHENTICATION
+  # =========================================================================
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Đăng nhập hệ thống
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username: { type: string, example: "tester01" }
+                password: { type: string, example: "Secret@123" }
+      responses:
+        '200':
+          description: Đăng nhập thành công, trả về JWT Token và thông tin vai trò
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accessToken, tokenType, user]
+                properties:
+                  accessToken: { type: string }
+                  tokenType: { type: string, example: "Bearer" }
+                  user:
+                    type: object
+                    required: [id, username, role]
+                    properties:
+                      id: { type: string, format: uuid }
+                      username: { type: string }
+                      role: { type: string, enum: [ADMIN, TESTER] }
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  # =========================================================================
+  # MOBILE - MASTER DATA (Đã lọc theo quyền & active)
+  # =========================================================================
+  /master-data/profiles:
+    get:
+      tags: [Mobile - Master Data]
+      summary: Lấy danh sách Hồ sơ thử nghiệm đang active cho Mobile
+      parameters:
+        - name: environment
+          in: query
+          required: true
+          schema: { type: string, enum: [MOCK, WAY4] }
+      responses:
+        '200':
+          description: Trả về danh sách hồ sơ thử nghiệm active
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MobileProfileResponse' }
+        '401': { $ref: '#/components/responses/401Unauthorized' }
+
+  /master-data/terminals:
+    get:
+      tags: [Mobile - Master Data]
+      summary: Lấy danh sách Terminal (POS/ATM) đang active cho Mobile
+      parameters:
+        - name: environment
+          in: query
+          required: true
+          schema: { type: string, enum: [MOCK, WAY4] }
+        - name: transactionType
+          in: query
+          required: false
+          schema: { type: string, enum: [RETAIL, CASH, BALANCE_INQUIRY] }
+      responses:
+        '200':
+          description: Trả về danh sách terminal active tương ứng
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MobileTerminalResponse' }
+        '401': { $ref: '#/components/responses/401Unauthorized' }
+
+  # =========================================================================
+  # MOBILE - EXECUTION MANAGEMENT
+  # =========================================================================
+  /executions:
+    post:
+      tags: [Mobile - Executions]
+      summary: Tạo và gửi lượt thực thi giao dịch mới
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateExecutionRequest' }
+      responses:
+        '202':
+          description: Đã tiếp nhận yêu cầu giao dịch mới (Chưa đảm bảo duyệt tài chính)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionResponse' }
+        '200':
+          description: Trả lại kết quả lần thực thi đã tồn tại trước đó
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionResponse' }
+        '400': { $ref: '#/components/responses/400BadRequest' }
+        '401': { $ref: '#/components/responses/401Unauthorized' }
+        '409': { $ref: '#/components/responses/409Conflict' }
+
+    get:
+      tags: [Mobile - Executions]
+      summary: Tra cứu danh sách lịch sử giao dịch
+      parameters:
+        - name: environment
+          in: query
+          required: false
+          schema: { type: string, enum: [MOCK, WAY4] }
+        - name: transactionType
+          in: query
+          required: false
+          schema: { type: string, enum: [RETAIL, CASH, BALANCE_INQUIRY, REVERSAL] }
+        - name: page
+          in: query
+          schema: { type: integer, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: Trả về danh sách lịch sử giao dịch phân trang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [content, totalElements, totalPages]
+                properties:
+                  content:
+                    type: array
+                    items: { $ref: '#/components/schemas/ExecutionSummaryResponse' }
+                  totalElements: { type: integer }
+                  totalPages: { type: integer }
+        '401': { $ref: '#/components/responses/401Unauthorized' }
+
+  /executions/resolve:
+    post:
+      tags: [Mobile - Executions]
+      summary: Phục hồi / Tra cứu giao dịch theo Idempotency-Key
+      description: API thuần tra cứu dữ liệu (Pure Query), không tạo giao dịch mới và không phát bản tin ISO.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      responses:
+        '200':
+          description: Tìm thấy giao dịch cũ thuộc người dùng đang đăng nhập
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionResponse' }
+        '401': { $ref: '#/components/responses/401Unauthorized' }
+        '404': { $ref: '#/components/responses/404NotFound' }
+
+  /executions/{id}:
+    get:
+      tags: [Mobile - Executions]
+      summary: Lấy chi tiết giao dịch theo UUID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Trả về đầy đủ thông tin snapshot đã redacted, timeline và trạng thái
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionDetailResponse' }
+        '401': { $ref: '#/components/responses/401Unauthorized' }
+        '404': { $ref: '#/components/responses/404NotFound' }
+
+  /executions/{id}/cash-outcome:
+    post:
+      tags: [Mobile - Executions]
+      summary: Cập nhật kết quả mô phỏng trả tiền Cash
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [cashOutcome]
+              properties:
+                cashOutcome: { type: string, enum: [FULL_DISPENSED, NOT_DISPENSED] }
+      responses:
+        '200':
+          description: Cập nhật thành công (hoặc trả về kết quả đã lưu nếu gửi lặp cùng giá trị)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionResponse' }
+        '401': { $ref: '#/components/responses/401Unauthorized' }
+        '409': { $ref: '#/components/responses/409Conflict' }
+
+  /executions/{id}/reversals:
+    post:
+      tags: [Mobile - Executions]
+      summary: Tạo giao dịch Reversal cho giao dịch gốc {id}
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reversalReason]
+              properties:
+                reversalReason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  example: "Mô phỏng ATM không xuất tiền sau khi giao dịch được chấp nhận"
+      responses:
+        '202':
+          description: Đã tiếp nhận tạo Reversal execution mới
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionResponse' }
+        '200':
+          description: Trả lại giao dịch Reversal đã tồn tại trước đó
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExecutionResponse' }
+        '401': { $ref: '#/components/responses/401Unauthorized' }
+        '409': { $ref: '#/components/responses/409Conflict' }
+        '422':
+          description: Giao dịch gốc không đủ điều kiện hoặc chưa có ràng buộc Reversal tương thích
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  # =========================================================================
+  # ADMIN - MASTER DATA CRUD
+  # =========================================================================
+  /admin/profiles:
+    get:
+      tags: [Admin - Master Data]
+      summary: Tra cứu danh sách Hồ sơ thử nghiệm (Gồm cả inactive)
+      responses:
+        '200':
+          description: Trả về danh sách toàn bộ hồ sơ thử nghiệm
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdminProfileResponse' }
+        '401': { $ref: '#/components/responses/401Unauthorized' }
+        '403': { $ref: '#/components/responses/403Forbidden' }
+    post:
+      tags: [Admin - Master Data]
+      summary: Tạo Hồ sơ thử nghiệm mới
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateProfileRequest' }
+      responses:
+        '201':
+          description: Đã tạo hồ sơ thử nghiệm thành công
+
+  /admin/profiles/{id}:
+    patch:
+      tags: [Admin - Master Data]
+      summary: Cập nhật / Bật tắt Hồ sơ thử nghiệm
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                displayName: { type: string }
+                credentialRef: { type: string }
+                active: { type: boolean }
+      responses:
+        '200':
+          description: Cập nhật hồ sơ thành công
+        '401': { $ref: '#/components/responses/401Unauthorized' }
+        '403': { $ref: '#/components/responses/403Forbidden' }
+
+  /admin/merchants:
+    get:
+      tags: [Admin - Master Data]
+      summary: Tra cứu danh sách Merchant
+      responses:
+        '200':
+          description: Trả về danh sách Merchant
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/MerchantResponse' }
+    post:
+      tags: [Admin - Master Data]
+      summary: Tạo Merchant mới
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateMerchantRequest' }
+      responses:
+        '201': { description: Đã tạo Merchant }
+
+  /admin/merchants/{id}:
+    patch:
+      tags: [Admin - Master Data]
+      summary: Cập nhật / Bật tắt Merchant
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string }
+                active: { type: boolean }
+      responses:
+        '200': { description: Thành công }
+
+  /admin/terminals:
+    get:
+      tags: [Admin - Master Data]
+      summary: Tra cứu danh sách Terminal
+      responses:
+        '200':
+          description: Trả về danh sách Terminal
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AdminTerminalResponse' }
+    post:
+      tags: [Admin - Master Data]
+      summary: Tạo Terminal mới
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTerminalRequest' }
+      responses:
+        '201': { description: Đã tạo Terminal }
+
+  /admin/terminals/{id}:
+    patch:
+      tags: [Admin - Master Data]
+      summary: Cập nhật / Bật tắt Terminal
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string }
+                operatorName: { type: string, nullable: true }
+                active: { type: boolean }
+      responses:
+        '200': { description: Thành công }
+
+  # =========================================================================
+  # ADMIN - CONFIGURATIONS & BINDINGS
+  # =========================================================================
+  /admin/connection-versions:
+    get:
+      tags: [Admin - Configurations]
+      summary: Tra cứu danh sách Phiên bản Kết nối Mạng
+      responses:
+        '200':
+          description: Trả về danh sách phiên bản cấu hình kết nối
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ConnectionVersionResponse' }
+    post:
+      tags: [Admin - Configurations]
+      summary: Tạo Phiên bản Cấu hình Kết nối mới
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateConnectionVersionRequest' }
+      responses:
+        '201': { description: Đã tạo phiên bản kết nối }
+
+  /admin/template-versions:
+    get:
+      tags: [Admin - Configurations]
+      summary: Tra cứu danh sách Mẫu Bản tin ISO 8583
+      responses:
+        '200':
+          description: Trả về danh sách mẫu bản tin
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TemplateVersionResponse' }
+    post:
+      tags: [Admin - Configurations]
+      summary: Tạo Phiên bản Mẫu Bản tin mới
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateTemplateVersionRequest' }
+      responses:
+        '201': { description: Đã tạo mẫu bản tin }
+
+  /admin/reversal-policy-versions:
+    get:
+      tags: [Admin - Configurations]
+      summary: Tra cứu danh sách Phiên bản Chính sách Reversal
+      responses:
+        '200':
+          description: Trả về danh sách chính sách Reversal
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ReversalPolicyVersionResponse' }
+
+  /admin/config-bindings/originals:
+    get:
+      tags: [Admin - Configurations]
+      summary: Xem danh sách Cấu hình Mặc định cho Giao dịch gốc
+      responses:
+        '200':
+          description: Trả về danh sách cấu hình mặc định cho giao dịch gốc
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ActiveConfigBindingResponse' }
+    put:
+      tags: [Admin - Configurations]
+      summary: Cập nhật phiên bản mặc định cho Giao dịch gốc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateActiveConfigBindingRequest' }
+      responses:
+        '200': { description: Cập nhật thành công }
+
+  /admin/config-bindings/reversals:
+    get:
+      tags: [Admin - Configurations]
+      summary: Xem danh sách Binding Reversal theo Kết nối gốc
+      responses:
+        '200':
+          description: Trả về danh sách binding Reversal theo phiên bản kết nối gốc
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ReversalConfigBindingResponse' }
+    put:
+      tags: [Admin - Configurations]
+      summary: Cập nhật binding Reversal theo Kết nối gốc
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateReversalConfigBindingRequest' }
+      responses:
+        '200': { description: Cập nhật thành công }
+
+  # =========================================================================
+  # ADMIN - TRACE & REVIEW
+  # =========================================================================
+  /admin/unmatched-messages:
+    get:
+      tags: [Admin - Trace & Review]
+      summary: Tra cứu danh sách bản tin INBOUND chưa ghép
+      description: Phân trang sắp xếp ổn định theo receivedAt DESC, id DESC.
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        '200':
+          description: Trả về danh sách bản tin INBOUND chưa ghép
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [content, totalElements, totalPages]
+                properties:
+                  content:
+                    type: array
+                    items: { $ref: '#/components/schemas/UnmatchedMessageResponse' }
+                  totalElements: { type: integer }
+                  totalPages: { type: integer }
+
+  /admin/executions/{id}/resolve-review:
+    post:
+      tags: [Admin - Trace & Review]
+      summary: Ghi nhận xử lý thủ công cho giao dịch REVIEW_REQUIRED
+      description: Kiểm tra expectedVersion để ngăn chặn ghi đè khi xuất hiện sự kiện mâu thuẫn mới (Optimistic Locking).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedVersion, decision, reason, evidence]
+              properties:
+                expectedVersion: { type: integer, example: 2 }
+                decision: { type: string, example: "REVIEW_COMPLETED_NO_OUTCOME_CHANGE" }
+                reason: { type: string, minLength: 1, maxLength: 500 }
+                evidence: { type: string, minLength: 1, maxLength: 1000 }
+      responses:
+        '200': { description: Đã ghi nhận xem xét thành công }
+        '409':
+          description: Xung đột version - Dữ liệu đã thay đổi do sự kiện mới, yêu cầu reload lại trang
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  # =========================================================================
+  # ADMIN - TEST ENGINE
+  # =========================================================================
+  /admin/test-cases:
+    get:
+      tags: [Admin - Test Engine]
+      summary: Tra cứu danh sách Phiên bản Test Case
+      responses:
+        '200':
+          description: Trả về danh sách phiên bản test case
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TestCaseVersionResponse' }
+
+  /admin/test-runs:
+    post:
+      tags: [Admin - Test Engine]
+      summary: Thực thi ca kiểm thử đơn (Yêu cầu Idempotency-Key)
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [testCaseVersionId, environment]
+              properties:
+                testCaseVersionId: { type: string, format: uuid }
+                environment: { type: string, enum: [MOCK, WAY4] }
+      responses:
+        '202':
+          description: Đã tiếp nhận thực thi lượt chạy ca kiểm thử đơn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestRunDetailResponse' }
+        '200':
+          description: Trả lại kết quả lượt chạy cũ theo Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestRunDetailResponse' }
+        '409': { $ref: '#/components/responses/409Conflict' }
+
+  /admin/test-runs/{id}:
+    get:
+      tags: [Admin - Test Engine]
+      summary: Lấy chi tiết kết quả lượt chạy kiểm thử theo UUID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Trả về chi tiết lượt chạy ca kiểm thử
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TestRunDetailResponse' }
+
+  /admin/test-runs/{id}/evaluations:
+    get:
+      tags: [Admin - Test Engine]
+      summary: Tra cứu lịch sử các lần đánh giá nghiệm thu của lượt chạy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Trả về danh sách các lượt đánh giá nghiệm thu
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TestEvaluationResponse' }
+
+# =========================================================================
+# COMPONENTS & SCHEMAS
+# =========================================================================
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+        example: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d"
+
+  responses:
+    400BadRequest:
+      description: Dữ liệu đầu vào không hợp lệ
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    401Unauthorized:
+      description: Chưa xác thực token hoặc phiên đăng nhập đã hết hạn
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    403Forbidden:
+      description: Bị từ chối truy cập do không đủ quyền hạn vai trò
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    404NotFound:
+      description: Không tìm thấy tài nguyên yêu cầu
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    409Conflict:
+      description: Xung đột Idempotency Key hoặc Optimistic Locking Version
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    CreateExecutionRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [environment, transactionType, sourceProfileId, terminalId, amountMinor]
+          properties:
+            environment: { type: string, enum: [MOCK, WAY4] }
+            transactionType: { type: string, enum: [RETAIL, CASH] }
+            sourceProfileId: { type: string, format: uuid }
+            terminalId: { type: string, format: uuid }
+            amountMinor:
+              type: string
+              pattern: '^[1-9][0-9]*$'
+              example: "500000"
+            currency: { type: string, default: "VND" }
+            sourceInputMethod: { type: string, enum: [MANUAL], default: "MANUAL" }
+            note: { type: string, maxLength: 500, nullable: true }
+        - type: object
+          additionalProperties: false
+          required: [environment, transactionType, sourceProfileId, terminalId]
+          properties:
+            environment: { type: string, enum: [MOCK, WAY4] }
+            transactionType: { type: string, enum: [BALANCE_INQUIRY] }
+            sourceProfileId: { type: string, format: uuid }
+            terminalId: { type: string, format: uuid }
+            amountMinor: { type: string, enum: [null], nullable: true }
+            currency: { type: string, default: "VND" }
+            sourceInputMethod: { type: string, enum: [MANUAL], default: "MANUAL" }
+            note: { type: string, maxLength: 500, nullable: true }
+
+    ExecutionResponse:
+      type: object
+      required: [executionId, environment, transactionType, deliveryStatus, reviewStatus, acceptedAt, version, actions]
+      properties:
+        executionId: { type: string, format: uuid }
+        environment: { type: string, enum: [MOCK, WAY4] }
+        transactionType: { type: string, enum: [RETAIL, CASH, BALANCE_INQUIRY, REVERSAL] }
+        deliveryStatus: { type: string, enum: [ACCEPTED, SENDING, WAITING_RESPONSE, FAILED_NOT_SENT, SENT_UNKNOWN, TIMED_OUT, RESPONSE_RECEIVED] }
+        businessOutcome: { type: string, enum: [NOT_EVALUATED, UNKNOWN, APPROVED, DECLINED], nullable: true }
+        reversalOutcome: { type: string, enum: [NOT_EVALUATED, UNKNOWN, ACKNOWLEDGED, REJECTED], nullable: true }
+        cashOutcome: { type: string, enum: [NOT_ATTEMPTED, FULL_DISPENSED, NOT_DISPENSED], nullable: true }
+        reviewStatus: { type: string, enum: [NONE, REQUIRED, RESOLVED] }
+        responseCode: { type: string, nullable: true, example: "00" }
+        responseCodeDescription: { type: string, nullable: true, example: "Giao dịch thành công" }
+        acceptedAt: { type: string, format: date-time }
+        version: { type: integer, example: 1 }
+        actions: { $ref: '#/components/schemas/ActionCapabilities' }
+
+    ActionCapabilities:
+      type: object
+      required: [recordCashOutcome, requestReversal]
+      properties:
+        recordCashOutcome:
+          type: object
+          required: [allowed]
+          properties:
+            allowed: { type: boolean }
+            reasonCode: { type: string, nullable: true }
+            reason: { type: string, nullable: true }
+        requestReversal:
+          type: object
+          required: [allowed, eligibility]
+          properties:
+            allowed: { type: boolean }
+            eligibility: { type: string, enum: [ALLOWED, BLOCKED, NEEDS_REVIEW] }
+            reasonCode: { type: string, nullable: true }
+            reason: { type: string, nullable: true }
+
+    ExecutionDetailResponse:
+      allOf:
+        - $ref: '#/components/schemas/ExecutionResponse'
+        - type: object
+          required: [requestSnapshot, timeline, balanceObservations]
+          properties:
+            requestSnapshot: { type: object }
+            timeline:
+              type: array
+              items:
+                type: object
+                required: [eventType, occurredAt]
+                properties:
+                  eventType: { type: string }
+                  occurredAt: { type: string, format: date-time }
+                  details: { type: object }
+            balanceObservations:
+              type: array
+              items:
+                type: object
+                required: [balanceType, currency, amountMinor]
+                properties:
+                  balanceType: { type: string }
+                  currency: { type: string }
+                  amountMinor: { type: string }
+            originalExecutionId: { type: string, format: uuid, nullable: true }
+            reversalExecutionId: { type: string, format: uuid, nullable: true }
+
+    ExecutionSummaryResponse:
+      type: object
+      required: [executionId, environment, transactionType, currency, deliveryStatus, displayStatusLabel, acceptedAt]
+      properties:
+        executionId: { type: string, format: uuid }
+        environment: { type: string }
+        transactionType: { type: string }
+        amountMinor: { type: string, nullable: true }
+        currency: { type: string }
+        deliveryStatus: { type: string }
+        displayStatusLabel: { type: string, example: "Retail: Được chấp nhận" }
+        reversalDisplayStatusLabel: { type: string, nullable: true, example: "Reversal: Đã nhận ACK" }
+        acceptedAt: { type: string, format: date-time }
+
+    MobileProfileResponse:
+      type: object
+      required: [id, code, displayName, maskedIdentifier]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        displayName: { type: string }
+        maskedIdentifier: { type: string }
+
+    MobileTerminalResponse:
+      type: object
+      required: [id, code, name, terminalType, communicationCode]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        communicationCode: { type: string }
+        name: { type: string }
+        terminalType: { type: string, enum: [POS, ATM] }
+        merchantName: { type: string, nullable: true }
+        operatorName: { type: string, nullable: true }
+
+    AdminProfileResponse:
+      allOf:
+        - $ref: '#/components/schemas/MobileProfileResponse'
+        - type: object
+          required: [environment, credentialRef, active]
+          properties:
+            environment: { type: string }
+            credentialRef: { type: string }
+            active: { type: boolean }
+
+    CreateProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [environment, code, displayName, maskedIdentifier, credentialRef]
+      properties:
+        environment: { type: string, enum: [MOCK, WAY4] }
+        code: { type: string }
+        displayName: { type: string }
+        maskedIdentifier: { type: string }
+        credentialRef: { type: string }
+
+    MerchantResponse:
+      type: object
+      required: [id, environment, code, communicationCode, name, active]
+      properties:
+        id: { type: string, format: uuid }
+        environment: { type: string }
+        code: { type: string }
+        communicationCode: { type: string }
+        name: { type: string }
+        active: { type: boolean }
+
+    CreateMerchantRequest:
+      type: object
+      additionalProperties: false
+      required: [environment, code, communicationCode, name]
+      properties:
+        environment: { type: string, enum: [MOCK, WAY4] }
+        code: { type: string }
+        communicationCode: { type: string }
+        name: { type: string }
+
+    AdminTerminalResponse:
+      allOf:
+        - $ref: '#/components/schemas/MobileTerminalResponse'
+        - type: object
+          required: [environment, active]
+          properties:
+            environment: { type: string }
+            active: { type: boolean }
+
+    CreateTerminalRequest:
+      type: object
+      additionalProperties: false
+      required: [environment, code, communicationCode, terminalType, name]
+      properties:
+        environment: { type: string, enum: [MOCK, WAY4] }
+        code: { type: string }
+        communicationCode: { type: string }
+        terminalType: { type: string, enum: [POS, ATM] }
+        merchantId: { type: string, format: uuid, nullable: true }
+        operatorName: { type: string, nullable: true }
+        name: { type: string }
+
+    ConnectionVersionResponse:
+      type: object
+      required: [id, environment, profileId, versionNo, settings]
+      properties:
+        id: { type: string, format: uuid }
+        environment: { type: string }
+        profileId: { type: string, format: uuid }
+        versionNo: { type: integer }
+        settings: { type: object }
+
+    CreateConnectionVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [environment, profileId, settings]
+      properties:
+        environment: { type: string, enum: [MOCK, WAY4] }
+        profileId: { type: string, format: uuid }
+        settings: { type: object }
+
+    TemplateVersionResponse:
+      type: object
+      required: [id, environment, code, versionNo, transactionType, definition]
+      properties:
+        id: { type: string, format: uuid }
+        environment: { type: string }
+        code: { type: string }
+        versionNo: { type: integer }
+        transactionType: { type: string }
+        definition: { type: object }
+
+    CreateTemplateVersionRequest:
+      type: object
+      additionalProperties: false
+      required: [environment, code, transactionType, definition, sourceReference]
+      properties:
+        environment: { type: string, enum: [MOCK, WAY4] }
+        code: { type: string }
+        transactionType: { type: string, enum: [RETAIL, CASH, BALANCE_INQUIRY, REVERSAL] }
+        definition: { type: object }
+        sourceReference: { type: string }
+
+    ReversalPolicyVersionResponse:
+      type: object
+      required: [id, environment, code, versionNo, rules]
+      properties:
+        id: { type: string, format: uuid }
+        environment: { type: string }
+        code: { type: string }
+        versionNo: { type: integer }
+        rules: { type: object }
+
+    ActiveConfigBindingResponse:
+      type: object
+      required: [environment, transactionType, connectionVersionId, messageTemplateVersionId]
+      properties:
+        environment: { type: string }
+        transactionType: { type: string }
+        connectionVersionId: { type: string, format: uuid }
+        messageTemplateVersionId: { type: string, format: uuid }
+
+    UpdateActiveConfigBindingRequest:
+      type: object
+      additionalProperties: false
+      required: [environment, transactionType, connectionVersionId, messageTemplateVersionId]
+      properties:
+        environment: { type: string, enum: [MOCK, WAY4] }
+        transactionType: { type: string, enum: [RETAIL, CASH, BALANCE_INQUIRY] }
+        connectionVersionId: { type: string, format: uuid }
+        messageTemplateVersionId: { type: string, format: uuid }
+
+    ReversalConfigBindingResponse:
+      type: object
+      required: [environment, originalConnectionVersionId, messageTemplateVersionId, reversalPolicyVersionId]
+      properties:
+        environment: { type: string }
+        originalConnectionVersionId: { type: string, format: uuid }
+        messageTemplateVersionId: { type: string, format: uuid }
+        reversalPolicyVersionId: { type: string, format: uuid }
+
+    UpdateReversalConfigBindingRequest:
+      type: object
+      additionalProperties: false
+      required: [environment, originalConnectionVersionId, messageTemplateVersionId, reversalPolicyVersionId]
+      properties:
+        environment: { type: string, enum: [MOCK, WAY4] }
+        originalConnectionVersionId: { type: string, format: uuid }
+        messageTemplateVersionId: { type: string, format: uuid }
+        reversalPolicyVersionId: { type: string, format: uuid }
+
+    UnmatchedMessageResponse:
+      type: object
+      required: [id, environment, direction, receivedAt, parseStatus, redactedFields]
+      properties:
+        id: { type: string, format: uuid }
+        environment: { type: string }
+        direction: { type: string }
+        receivedAt: { type: string, format: date-time }
+        parseStatus: { type: string }
+        redactedFields: { type: object }
+
+    TestCaseVersionResponse:
+      type: object
+      required: [id, code, versionNo, title, transactionType, inputDefinition, expectedResult]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        versionNo: { type: integer }
+        title: { type: string }
+        transactionType: { type: string }
+        inputDefinition: { type: object }
+        expectedResult: { type: object }
+
+    TestRunDetailResponse:
+      type: object
+      required: [testRunId, testCaseVersionId, environment, observationDeadlineAt, createdAt]
+      properties:
+        testRunId: { type: string, format: uuid }
+        testCaseVersionId: { type: string, format: uuid }
+        environment: { type: string }
+        executionId: { type: string, format: uuid, nullable: true }
+        inputSnapshot: { type: object }
+        expectedSnapshot: { type: object }
+        localValidationResult: { type: object, nullable: true }
+        observationDeadlineAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+
+    TestEvaluationResponse:
+      type: object
+      required: [id, testRunId, revision, verdict, evidence, evaluatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        testRunId: { type: string, format: uuid }
+        revision: { type: integer }
+        verdict: { type: string, enum: [PASS, FAIL, INCONCLUSIVE] }
+        evidence: { type: object }
+        evaluatedAt: { type: string, format: date-time }
+
+    ErrorResponse:
+      type: object
+      required: [errorCode, message, timestamp]
+      properties:
+        errorCode: { type: string, example: "IDEMPOTENCY_CONFLICT" }
+        message: { type: string, example: "Cùng Idempotency-Key nhưng khác dữ liệu yêu cầu" }
+        timestamp: { type: string, format: date-time }
+

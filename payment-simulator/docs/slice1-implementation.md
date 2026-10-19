@@ -1,5 +1,8 @@
 # Backend Slice 1 — 08/10/2026
 
+> Tài liệu lịch sử của Slice 1. Sau refactor 16/10, tên package và cấu trúc hiện tại xem
+> [architecture.md](architecture.md); kế hoạch/tiến độ xem [project-roadmap.md](project-roadmap.md).
+
 ## Phạm vi
 Hoàn thiện backend Retail/MOCK/VND/MANUAL và hợp đồng API đích MVP. Mobile M01–M04 là bước tiếp theo.
 Mọi operation chưa triển khai được đánh dấu planned trong docs/api/openapi.yaml, không coi là đã có chỉ vì nằm trong Swagger.

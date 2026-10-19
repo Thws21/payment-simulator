@@ -1,0 +1,333 @@
+{
+  "name": "NAPAS Technical Specification v1.0 - Host-to-Host ISO 8583:1987",
+  "bitmap_format": "hex",
+  "length_prefix": {
+    "encoding": "ascii",
+    "width": 4,
+    "counts": "body"
+  },
+  "fields": {
+    "0": {
+      "name": "Message Type Identifier (MTI)",
+      "len": 4,
+      "type": "string",
+      "prefixer": "fixed"
+    },
+    "2": {
+      "name": "Primary Account Number (PAN)",
+      "len": 19,
+      "type": "string",
+      "prefixer": "ascii_ll"
+    },
+    "3": {
+      "name": "Processing Code",
+      "len": 6,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "4": {
+      "name": "Transaction Amount",
+      "len": 12,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "5": {
+      "name": "Settlement Amount",
+      "len": 12,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "6": {
+      "name": "Cardholder Billing Amount",
+      "len": 12,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "7": {
+      "name": "Transmission Date and Time (MMDDhhmmss)",
+      "len": 10,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "9": {
+      "name": "Settlement Conversion Rate",
+      "len": 8,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "10": {
+      "name": "Cardholder Billing Conversion Rate",
+      "len": 8,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "11": {
+      "name": "System Trace Audit Number (STAN)",
+      "len": 6,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "12": {
+      "name": "Local Transaction Time (hhmmss)",
+      "len": 6,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "13": {
+      "name": "Local Transaction Date (MMDD)",
+      "len": 4,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "14": {
+      "name": "Expiration Date (YYMM)",
+      "len": 4,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "15": {
+      "name": "Settlement Date (MMDD)",
+      "len": 4,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "18": {
+      "name": "Merchant Category Code (MCC)",
+      "len": 4,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "19": {
+      "name": "Acquiring Institution Country Code",
+      "len": 3,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "22": {
+      "name": "Point-of-Service Entry Mode",
+      "len": 3,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "23": {
+      "name": "Card Sequence Number",
+      "len": 3,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "25": {
+      "name": "Point-of-Service Condition Code",
+      "len": 2,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "26": {
+      "name": "Point-of-Service PIN Capture Code",
+      "len": 2,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "32": {
+      "name": "Acquiring Institution Identification Code",
+      "len": 11,
+      "type": "string",
+      "prefixer": "ascii_ll"
+    },
+    "35": {
+      "name": "Track-2 Data",
+      "len": 37,
+      "type": "string",
+      "prefixer": "ascii_ll"
+    },
+    "36": {
+      "name": "Track-3 Data",
+      "len": 104,
+      "type": "string",
+      "prefixer": "ascii_lll"
+    },
+    "37": {
+      "name": "Retrieval Reference Number (RRN)",
+      "len": 12,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "right_space"
+    },
+    "38": {
+      "name": "Authorization Identification Response",
+      "len": 6,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "right_space"
+    },
+    "39": {
+      "name": "Response Code",
+      "len": 2,
+      "type": "string",
+      "prefixer": "fixed"
+    },
+    "41": {
+      "name": "Card Acceptor Terminal Identification (TID)",
+      "len": 8,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "right_space"
+    },
+    "42": {
+      "name": "Card Acceptor Identification Code (MID)",
+      "len": 15,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "right_space"
+    },
+    "43": {
+      "name": "Card Acceptor Name/Location",
+      "len": 40,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "right_space"
+    },
+    "45": {
+      "name": "Track-1 Data",
+      "len": 79,
+      "type": "string",
+      "prefixer": "ascii_ll"
+    },
+    "48": {
+      "name": "Additional Private Data",
+      "len": 999,
+      "type": "string",
+      "prefixer": "ascii_lll"
+    },
+    "49": {
+      "name": "Transaction Currency Code",
+      "len": 3,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "50": {
+      "name": "Settlement Currency Code",
+      "len": 3,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "51": {
+      "name": "Cardholder Billing Currency Code",
+      "len": 3,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "52": {
+      "name": "Personal Identification Number (PIN) Data",
+      "len": 16,
+      "type": "string",
+      "prefixer": "fixed"
+    },
+    "54": {
+      "name": "Additional Amounts",
+      "len": 120,
+      "type": "string",
+      "prefixer": "ascii_lll"
+    },
+    "55": {
+      "name": "Chip Data (ICC)",
+      "len": 255,
+      "type": "tlv",
+      "prefixer": "ascii_lll"
+    },
+    "60": {
+      "name": "Self-Defined Field",
+      "len": 60,
+      "type": "string",
+      "prefixer": "ascii_lll"
+    },
+    "62": {
+      "name": "NAPAS Service Code",
+      "len": 10,
+      "type": "string",
+      "prefixer": "ascii_ll"
+    },
+    "63": {
+      "name": "Transaction Reference Number (TRN)",
+      "len": 16,
+      "type": "string",
+      "prefixer": "ascii_lll"
+    },
+    "70": {
+      "name": "Network Management Information Code",
+      "len": 3,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "90": {
+      "name": "Original Data Elements",
+      "len": 42,
+      "type": "string",
+      "prefixer": "fixed",
+      "padder": "left_zero"
+    },
+    "100": {
+      "name": "Receiving Institution Identification Code",
+      "len": 11,
+      "type": "string",
+      "prefixer": "ascii_ll"
+    },
+    "102": {
+      "name": "From Account Identification",
+      "len": 28,
+      "type": "string",
+      "prefixer": "ascii_ll"
+    },
+    "103": {
+      "name": "To Account Identification",
+      "len": 28,
+      "type": "string",
+      "prefixer": "ascii_ll"
+    },
+    "104": {
+      "name": "Content Transfer",
+      "len": 210,
+      "type": "string",
+      "prefixer": "ascii_lll"
+    },
+    "105": {
+      "name": "New PIN Block",
+      "len": 999,
+      "type": "string",
+      "prefixer": "ascii_lll"
+    },
+    "120": {
+      "name": "Beneficial Cardholder Or Account Holder Information",
+      "len": 70,
+      "type": "string",
+      "prefixer": "ascii_lll"
+    },
+    "128": {
+      "name": "Message Authentication Code (MAC)",
+      "len": 16,
+      "type": "string",
+      "prefixer": "fixed"
+    }
+  }
+}

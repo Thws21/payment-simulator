@@ -1,5 +1,10 @@
 package vn.acq.simulator;
 
+import vn.acq.simulator.transaction.ExecutionService;
+import vn.acq.simulator.transaction.ExecutionWorker;
+import vn.acq.simulator.common.exception.ApiException;
+import vn.acq.simulator.iso8583.codec.RetailIsoCodec;
+
 import com.fasterxml.jackson.databind.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -96,6 +101,8 @@ class RetailIntegrationTest {
         mvc.perform(get("/demo.js")).andExpect(status().isOk());
         mvc.perform(get("/demo.css")).andExpect(status().isOk());
         mvc.perform(get("/api/v1/executions")).andExpect(status().isUnauthorized());
+        for(String route:List.of("/pos","/pos/retail","/mobile/retail","/admin/executions/demo"))
+            mvc.perform(get(route)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
     }
     @Test void validationRejectsOverflowAndIdentityInjection()throws Exception{
         submit(UUID.randomUUID().toString(),body("9223372036854775808"),400);
@@ -154,6 +161,119 @@ class RetailIntegrationTest {
             for(var f:futures)results.add(f.get(10,TimeUnit.SECONDS));
             assertThat(results.stream().map(ExecutionService.Submission::id).distinct().count()).isEqualTo(1);
             assertThat(results.stream().filter(ExecutionService.Submission::created).count()).isEqualTo(1);
+        }
+    }
+    @Test void closeMissingSubmissionBlocksLateCreateAndSurvivesRepeatedClose()throws Exception{
+        String key=UUID.randomUUID().toString();
+        for(int i=0;i<2;i++)
+            mvc.perform(post("/api/v1/executions/close-submission").header("Authorization","Bearer "+token)
+                .header("Idempotency-Key",key)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CLOSED_WITHOUT_EXECUTION"));
+        mvc.perform(post("/api/v1/executions/resolve").header("Authorization","Bearer "+token).header("Idempotency-Key",key))
+            .andExpect(status().isGone()).andExpect(jsonPath("$.errorCode").value("SUBMISSION_CLOSED"));
+        assertThat(submit(key,body("150000"),409).path("errorCode").asText()).isEqualTo("SUBMISSION_CLOSED");
+        assertThat(db.queryForObject("SELECT count(*) FROM transaction_executions WHERE idempotency_key=?",Integer.class,key)).isZero();
+        // Cùng khóa của người khác không bị khép theo: phạm vi luôn là requested_by + key.
+        token=loginAs("admin");
+        submit(key,body("150000"),202);
+    }
+    @Test void closeDoesNotCancelExistingExecution()throws Exception{
+        String key=UUID.randomUUID().toString();
+        String id=submit(key,body("150000"),202).path("executionId").asText();
+        mvc.perform(post("/api/v1/executions/close-submission").header("Authorization","Bearer "+token)
+            .header("Idempotency-Key",key)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("EXECUTION_EXISTS"))
+            .andExpect(jsonPath("$.executionId").value(id));
+        assertThat(submit(key,body("150000"),200).path("executionId").asText()).isEqualTo(id);
+    }
+    @Test void createRacingCloseEitherReturnsExistingOrBlocksCreation()throws Exception{
+        UUID user=db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class);
+        var request=new ExecutionService.Create("MOCK","RETAIL",UUID.fromString(source),UUID.fromString(terminal),"150000","VND","MANUAL",null);
+        try(var pool=Executors.newFixedThreadPool(2)){
+            for(int i=0;i<5;i++){
+                String key=UUID.randomUUID().toString();
+                var gate=new CountDownLatch(1);
+                var create=pool.submit(()->{
+                    gate.await();
+                    try{return service.create(user,key,request).id();}
+                    catch(ApiException e){assertThat(e.code).isEqualTo("SUBMISSION_CLOSED");return null;}
+                });
+                var close=pool.submit(()->{gate.await();return service.closeSubmission(user,key);});
+                gate.countDown();
+                UUID id=create.get(5,TimeUnit.SECONDS);
+                var result=close.get(5,TimeUnit.SECONDS);
+                if(id==null){
+                    assertThat(result.get("status")).isEqualTo("CLOSED_WITHOUT_EXECUTION");
+                    assertThat(db.queryForObject("SELECT count(*) FROM transaction_executions WHERE requested_by=? AND idempotency_key=?",Integer.class,user,key)).isZero();
+                }else{
+                    assertThat(result.get("status")).isEqualTo("EXECUTION_EXISTS");
+                    assertThat(result.get("executionId")).isEqualTo(id);
+                    assertThat(db.queryForObject("SELECT count(*) FROM closed_submission_keys WHERE requested_by=? AND idempotency_key=?",Integer.class,user,key)).isZero();
+                }
+            }
+        }
+    }
+    @Test void tcpRetailPersistsResultsAndDoesNotResend()throws Exception{
+        // Giữ khóa worker để scheduler không lấy execution trước lúc test cấu hình socket.
+        synchronized(worker){
+            try {
+                for(String scenario:List.of("00","05","91","TIMEOUT","MISMATCH")){
+                    try(var listener=new java.net.ServerSocket(0);var pool=Executors.newSingleThreadExecutor()){
+                        UUID config=UUID.randomUUID();
+                        db.update("""
+                            INSERT INTO connection_versions(id,profile_id,environment,version_no,settings,created_by)
+                            VALUES (?,'50000000-0000-0000-0000-000000000003','MOCK',?,
+                            ?::jsonb,'10000000-0000-0000-0000-000000000001')
+                            """,config,100+List.of("00","05","91","TIMEOUT","MISMATCH").indexOf(scenario),
+                            service.encode(Map.of("connector","ISO8583_TCP_LAB","host","127.0.0.1",
+                                "port",listener.getLocalPort(),"timeoutMs",300)));
+                        db.update("""
+                            UPDATE active_configuration_bindings SET connection_version_id=?,
+                            message_template_version_id='70000000-0000-0000-0000-000000000004'
+                            WHERE environment='MOCK' AND transaction_type='RETAIL'
+                            """,config);
+                        var peer=pool.submit(()->{
+                            listener.setSoTimeout(3000);
+                            try(var socket=listener.accept()){
+                                socket.setSoTimeout(2000);
+                                int length=Integer.parseInt(new String(socket.getInputStream().readNBytes(4)));
+                                var request=RetailIsoCodec.unpack(socket.getInputStream().readNBytes(length));
+                                assertThat(request.fields().get(4)).isEqualTo("000015000000");
+                                if(scenario.equals("TIMEOUT")) {Thread.sleep(600);return null;}
+                                var fields=new TreeMap<>(request.fields());
+                                fields.put(39,scenario.equals("MISMATCH")?"00":scenario);
+                                if(scenario.equals("MISMATCH"))fields.put(37,"999999999999");
+                                socket.getOutputStream().write(RetailIsoCodec.pack(new RetailIsoCodec.Message("0210",fields)));
+                            }
+                            return null;
+                        });
+                        String key=UUID.randomUUID().toString();
+                        String id=submit(key,body("150000"),202).get("executionId").asText();
+                        // Đổi binding sau khi tạo: execution vẫn phải gửi đến phiên bản đã chụp.
+                        db.update("""
+                            UPDATE active_configuration_bindings SET connection_version_id='60000000-0000-0000-0000-000000000001',
+                            message_template_version_id='70000000-0000-0000-0000-000000000001'
+                            WHERE environment='MOCK' AND transaction_type='RETAIL'
+                            """);
+                        worker.tick();
+                        peer.get(4,TimeUnit.SECONDS);
+                        var row=db.queryForMap("SELECT * FROM transaction_executions WHERE id=?",UUID.fromString(id));
+                        assertThat(row.get("delivery_status")).isEqualTo(scenario.equals("TIMEOUT")?"TIMED_OUT":
+                            scenario.equals("MISMATCH")?"SENT_UNKNOWN":"RESPONSE_RECEIVED");
+                        assertThat(row.get("business_outcome")).isEqualTo(scenario.equals("00")?"APPROVED":scenario.equals("05")?"DECLINED":"UNKNOWN");
+                        if(List.of("91","TIMEOUT","MISMATCH").contains(scenario))assertThat(row.get("review_status")).isEqualTo("REQUIRED");
+                        assertThat(submit(key,body("150000"),200).get("executionId").asText()).isEqualTo(id);
+                        worker.tick();
+                        assertThat(db.queryForObject("SELECT count(*) FROM send_attempts WHERE execution_id=?",Integer.class,UUID.fromString(id))).isEqualTo(1);
+                    }
+                }
+            } finally {
+                db.update("""
+                    UPDATE active_configuration_bindings SET connection_version_id='60000000-0000-0000-0000-000000000001',
+                    message_template_version_id='70000000-0000-0000-0000-000000000001'
+                    WHERE environment='MOCK' AND transaction_type='RETAIL'
+                    """);
+            }
         }
     }
 }

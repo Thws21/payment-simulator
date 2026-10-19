@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: acq
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     ports:
-      - "127.0.0.1:55433:5432"
+      - "127.0.0.1:${DB_PORT:-55433}:5432"
     volumes:
       - acq_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -17,7 +17,8 @@ services:
       retries: 15
   backend:
     build:
-      context: ../backend
+      context: ..
+      dockerfile: backend/Dockerfile
     environment:
       DB_URL: jdbc:postgresql://db:5432/acq_simulator
       DB_USER: acq

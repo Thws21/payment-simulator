@@ -1,0 +1,256 @@
+# Kiến trúc và tổ chức thư mục ACQ Simulator
+
+Quyết định ngày 16/10/2026: backend Spring Boot modular monolith, một Maven project;
+frontend React + Vite, một app chia route; mock TCP chạy ở tiến trình riêng.
+Kế hoạch theo bước: [project-roadmap.md](project-roadmap.md).
+
+## 1. Ranh giới hệ thống
+
+```text
+Một frontend React
+  /pos/*       /mobile/*       /admin/*
+          REST JSON + JWT
+                   |
+Backend ACQ: auth → validator nghiệp vụ → transaction lifecycle
+                                          |
+                                    RetailTransport (port)
+                                          |
+                                  napas adapter/router
+                                    /             \
+                            MOCK_JSON         codec + TCP
+                                               |
+                                     Mock Go / môi trường training
+Backend ACQ ── JDBC/Flyway ── PostgreSQL
+```
+
+Port ở đây là interface Java nội bộ, khác với cổng mạng TCP.
+Nó giúp lifecycle không biết adapter đang dùng phản hồi trong bộ nhớ hay socket.
+Tên module napas nói về trách nhiệm protocol/transport; đích kết nối thực tế được chọn bằng cấu hình.
+Không mặc định mọi triển khai đều kết nối trực tiếp NAPAS; khi có WAY4 training phải chốt lại sơ đồ thực tế.
+
+| Thành phần | Làm gì | Không giao trách nhiệm này cho nó |
+|---|---|---|
+| POS/Mobile web | Nhập nghiệp vụ, xác nhận, lưu khóa yêu cầu, tra cứu, hiển thị kết quả | Không build/parse ISO, không tự quyết định approved/reversal |
+| Backend ACQ | Xác thực, kiểm tra danh mục, lifecycle, snapshot, gửi/nhận, đối chiếu | Không tự quản lý số dư khách hàng như ISS |
+| Mock Go | Bóc frame bằng codec độc lập và tạo phản hồi lab | Không đại diện bằng chứng đạt chuẩn NAPAS |
+| Admin web | Gọi API được phép, hiển thị dữ liệu đã lọc | Không truy cập DB trực tiếp hoặc nhận keys/PIN/raw frame nhạy cảm |
+
+## 2. Backend: cây thư mục đang sử dụng
+
+```text
+backend/
+├── pom.xml
+└── src/
+    ├── main/
+    │   ├── java/vn/acq/simulator/
+    │   │   ├── AcqApplication.java
+    │   │   ├── auth/
+    │   │   │   ├── AuthController.java
+    │   │   │   ├── CurrentUserService.java
+    │   │   │   └── PasswordPolicy.java
+    │   │   ├── transaction/
+    │   │   │   ├── api/ExecutionController.java
+    │   │   │   ├── port/
+    │   │   │   │   ├── SubmissionValidator.java
+    │   │   │   │   └── RetailTransport.java
+    │   │   │   ├── ExecutionService.java
+    │   │   │   ├── ExecutionWorker.java
+    │   │   │   └── IdempotencyService.java
+    │   │   ├── retail/RetailRequestValidator.java
+    │   │   ├── profile/TestProfileController.java
+    │   │   ├── terminal/TerminalController.java
+    │   │   ├── iso8583/codec/RetailIsoCodec.java
+    │   │   ├── napas/
+    │   │   │   ├── RetailTransportRouter.java
+    │   │   │   ├── connection/RetailTcpConnector.java
+    │   │   │   └── mock/MockWay4Connector.java
+    │   │   ├── common/
+    │   │   │   ├── EnvironmentValidator.java
+    │   │   │   ├── config/{SecurityConfig,SpaController}.java
+    │   │   │   └── exception/{ApiException,ApiErrors}.java
+    │   │   ├── merchant/   # dự kiến; mới có package-info
+    │   │   ├── messaging/  # dự kiến; mới có package-info
+    │   │   ├── cash/       # dự kiến; mới có package-info
+    │   │   ├── balance/    # dự kiến; mới có package-info
+    │   │   ├── reversal/   # dự kiến; mới có package-info
+    │   │   └── transfer/   # ngoài MVP; mới có package-info
+    │   └── resources/
+    │       ├── application.yml
+    │       ├── db/migration/
+    │       └── static/     # demo cũ trong giai đoạn chuyển đổi
+    └── test/java/vn/acq/simulator/
+```
+
+Giữ package gốc vn.acq.simulator để Spring scan các module con; không thêm tầng “backend” chỉ để đổi tên.
+Không tạo các class Transaction/Repository rỗng cho đủ cây thư mục.
+Schema transaction_executions hiện có được giữ; chưa đổi tên bảng thành transactions hoặc tạo bảng reversals trùng chức năng.
+ExecutionService giữ phần tiếp nhận/idempotency/đọc, ExecutionWorker giữ cập nhật trạng thái gửi/nhận.
+Đây là bước chuyển tiếp; SQL message log và truy vấn danh mục trong lifecycle sẽ được tách tiếp ở B08.
+
+## 3. Quy tắc phụ thuộc
+
+1. auth và common không import handler Retail/Cash/Reversal.
+2. transaction chỉ biết các port và dữ liệu chung; không import codec/socket concrete.
+3. retail cung cấp SubmissionValidator. Nghiệp vụ mới thêm implementation theo phạm vi hỗ trợ.
+4. napas cung cấp RetailTransportRouter và adapter TCP/mock, gọi iso8583 để đóng/giải mã.
+5. iso8583 không truy cập DB, JWT, HTTP controller hay sửa trạng thái execution.
+6. Các nghiệp vụ không sửa trạng thái của nhau; cập nhật chung phải qua transaction lifecycle.
+7. Bản tin, event và cấu hình phiên bản giữ bất biến theo schema; thay đổi binding chỉ áp dụng giao dịch mới.
+8. Thêm repository dần theo nghiệp vụ thực, không bắt đầu bằng nhiều lớp chỉ chuyển tiếp cùng tham số.
+
+POS/Mobile là kênh giao diện. Retail/Cash/Balance/Reversal/Transfer là nghiệp vụ.
+Không đặt toàn bộ Part I trong một NapasPart1PosService; một Part có thể mô tả nhiều nghiệp vụ và vai trò.
+Nếu sau này kênh có quy tắc riêng, thêm lớp nhận đầu vào kênh rồi gọi handler nghiệp vụ chung.
+
+## 4. Frontend: một app, module theo route
+
+```text
+frontend/
+├── package.json
+├── package-lock.json
+├── index.html
+├── vite.config.js
+└── src/
+    ├── main.jsx
+    ├── App.jsx
+    ├── routes/
+    │   ├── pos/
+    │   │   ├── pages/{PosHomeScreen,PosTransactionPage}.jsx
+    │   │   └── pos.routes.jsx
+    │   ├── mobile/
+    │   │   ├── pages/{MobileHomeScreen,MobileRetailPage}.jsx
+    │   │   └── mobile.routes.jsx
+    │   └── admin/
+    │       ├── pages/{AdminDashboard,TransactionDetailPage}.jsx
+    │       └── admin.routes.jsx
+    ├── features/
+    │   ├── retail/{RetailWorkbench.jsx,useRetail.js}
+    │   └── transaction/{ExecutionHistory,ExecutionDetail}.jsx
+    ├── layouts/{PosLayout,MobileLayout,AdminLayout}.jsx
+    └── shared/
+        ├── auth/SessionContext.jsx
+        ├── components/{AppShell,AuthGate}.jsx
+        ├── services/{api,pendingSubmission}.js
+        ├── constants/execution.js
+        ├── utils/format.js
+        └── styles/app.css
+```
+
+routes chỉ chứa phần gắn với màn hình/kênh. features chứa UI và xử lý client cho nghiệp vụ dùng ở nhiều route.
+shared chỉ chứa thứ thật sự dùng chung; không đưa mọi business rule vào shared.
+Khi có Numpad/VirtualReceipt/QrCamera thật mới tạo components tương ứng trong module dùng nó.
+
+api.js dùng fetch để giảm số thư viện cần học; không bắt buộc thêm Axios khi chưa có nhu cầu.
+Polling là cách theo dõi hiện tại. Chưa tạo websocket.js rỗng.
+Không có iso8583Parser.js ở frontend; inspector tương lai nhận JSON đã parse và redacted từ backend.
+Nhãn response code có thể hiển thị ở client, nhưng kết luận businessOutcome do backend cung cấp.
+
+| Route | Chức năng hiện tại |
+|---|---|
+| / | Chuyển tới /pos/retail |
+| /pos | Trang vào POS |
+| /pos/retail | Form Retail, pending, kết quả, timeline và lịch sử |
+| /mobile | Trang vào Mobile web; nêu rõ QR/NFC/IBFT chưa triển khai |
+| /mobile/retail | Cùng nghiệp vụ Retail, dùng layout Mobile |
+| /admin | ADMIN tra cứu lịch sử |
+| /admin/executions/:id | ADMIN xem snapshot và timeline của execution |
+
+Giao diện Mobile hiện là web responsive, chưa phải ứng dụng Android/iOS.
+Frontend guard chỉ giúp điều hướng; quyền thật luôn kiểm tra ở backend.
+
+## 5. Luồng tạo Retail và phục hồi
+
+1. Đăng nhập lấy token trong bộ nhớ.
+2. Chọn profile/POS, nhập số tiền, xem lại rồi xác nhận.
+3. Lưu body và Idempotency-Key theo user trước POST.
+4. Backend validate/canonicalize, khóa theo user+key, kiểm tra closed key, ghi execution ACCEPTED.
+5. Worker claim, lưu send_attempt/outbound intent và commit trước I/O.
+6. Adapter gửi hoặc mô phỏng; phản hồi TCP phải khớp correlation.
+7. Lifecycle ghi kết quả/timeline; frontend chỉ đọc để cập nhật.
+8. Có executionId: tiếp tục GET; chưa có ID: resolve chỉ đọc.
+9. Resolve 404: giữ pending. Khép khóa bằng API riêng rồi mới mở form.
+10. Nếu execution đã có, close-submission trả execution đó, không hủy giao dịch.
+11. Mã 410 SUBMISSION_CLOSED xác nhận khóa đã được chặn; frontend bỏ pending cục bộ.
+
+POS và Mobile dùng cùng định dạng localStorage `acq-retail-pending:<userId>`, bao gồm dữ liệu lưu từ demo cũ.
+Đổi route không tự POST và không sinh khóa mới.
+Không mở tự động retry hoặc reversal trong lần đổi cấu trúc.
+
+## 6. Những điểm trong đề xuất cần kiểm chứng
+
+| Đề xuất | Quyết định |
+|---|---|
+| Balance luôn là 0100 | Chưa dùng giả định này; xác định theo bảng nghiệp vụ/profile trong Part I/II |
+| Gán DE22 theo nhãn Chip/Contactless/QR | Phải đối chiếu đúng entry mode/PIN capability trong tài liệu, không copy ví dụ chưa xác minh |
+| IBFT dùng 40xxxx/42xxxx và không có DE41/42 | Cần chốt đúng sản phẩm, hướng truyền và bộ trường bắt buộc trước khi triển khai |
+| Quét VietQR mặc định là POS Purchase | Phân loại QR chuyển khoản hay QR merchant trước; giao diện quét không quyết định bản chất giao dịch |
+| Timeout tự động Reversal 0400/0420 | Thiết kế policy, eligibility, original-data, chống trùng và race trước khi bật |
+| Admin nhận rawHex | Trước mắt nhận trace đã lọc. Raw nhạy cảm không được xuất nguyên bản |
+| Reversal ACK nghĩa là hoàn tiền | Phân biệt delivery/reversal outcome/bằng chứng ISS |
+
+Các bảng mã cuối cùng phải có tài liệu, phiên bản và mục/trang tham chiếu.
+Không dùng file đề xuất kiến trúc làm nguồn quy định giao thức.
+
+## 7. Build và chạy
+
+### Docker: một địa chỉ cho frontend và API
+
+Từ payment-simulator:
+
+```powershell
+docker compose --env-file .env -f infra/compose.yaml up -d --build
+```
+
+Compose build context là thư mục payment-simulator. Dockerfile backend build frontend trước,
+chép dist vào static của backend, rồi tạo JAR. Mở http://127.0.0.1:8080/pos/retail.
+SpaController phục vụ index React khi refresh /pos/*, /mobile/*, /admin/*; không bắt các API vào SPA.
+Mock Go vẫn chạy riêng theo retail-tcp-lab.md.
+
+### Dev frontend riêng
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Vite mặc định cổng 5173, proxy /api đến backend 8080. Có thể đặt ACQ_API_TARGET nếu backend ở địa chỉ khác.
+Một session ở 5173 có localStorage riêng với 8080; các origin localhost và 127.0.0.1 cũng khác nhau.
+Dùng một origin nhất quán khi theo dõi pending.
+
+### Java trực tiếp
+
+Chạy npm run build tại frontend trước, sau đó chạy Maven ở backend.
+pom.xml lấy frontend/dist làm tài nguyên static bổ sung. Không cần commit dist.
+static/demo.js, demo.css và index demo cũ đang được giữ làm tương thích chuyển tiếp;
+bản build React ghi đè index trong tài nguyên đóng gói. Kế hoạch B09 sẽ loại bỏ nguồn UI cũ sau nghiệm thu.
+
+## 8. Tiêu chí nghiệm thu lần đổi cấu trúc
+
+- Backend tests chạy với PostgreSQL thật; endpoint/quyền/idempotency vẫn đúng.
+- Frontend tests kiểm tra nhiều giao dịch, pending chưa có ID, đổi route và quyền Admin.
+- npm run build tạo một app; package-lock được lưu.
+- Refresh route sâu trả frontend; truy cập API không có JWT vẫn bị chặn.
+- Docker build được cả frontend/backend; Retail TCP vẫn gửi đúng một lần.
+- Nghiệp vụ chưa làm được ghi planned; không tạo handler giả trả thành công.
+
+Kết quả kiểm tra code ngày 16/10/2026:
+- Backend: 20 tests đạt, gồm PostgreSQL/Testcontainers, TCP, phân quyền và đóng khóa pending.
+- Frontend: 5 tests đạt, gồm hai giao dịch liên tiếp, 404/410, đổi route giữ pending và quyền Admin.
+- Frontend production build đạt; dependency lockfile được lưu, npm audit sau cập nhật không còn cảnh báo.
+- Docker build frontend + backend thành công. GET /, /pos/retail, /mobile/retail, /admin
+  đều trả HTTP 200 cùng React entry; asset JavaScript trả 200; API executions chưa đăng nhập trả 401.
+- Việc phục vụ route đã xác minh bằng HTTP và kiểm thử component. Nghiệm thu thao tác của người dùng
+  trên trình duyệt vẫn theo bước B07.
+- Máy thiếu bộ nhớ ở các lượt đầu. Bộ Java được chạy trong một JVM giới hạn bộ nhớ:
+
+```powershell
+$env:MAVEN_OPTS='-Xmx256m -XX:MaxMetaspaceSize=160m -XX:ReservedCodeCacheSize=48m -XX:+UseSerialGC -XX:ActiveProcessorCount=2 -Xss512k'
+mvn test '-DforkCount=0'
+```
+
+Trường hợp Node thiếu bộ nhớ, chạy riêng sau Java với
+`$env:NODE_OPTIONS='--max-old-space-size=256 --max-semi-space-size=4'` rồi `npm test`.
+Đây là cách kiểm tra trên máy local hạn chế tài nguyên, không phải cấu hình hiệu năng mục tiêu.
+
+Nguồn công cụ: [Vite guide](https://vite.dev/guide/), [React Router routing](https://reactrouter.com/start/declarative/routing).

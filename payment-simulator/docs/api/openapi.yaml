@@ -787,6 +787,41 @@ paths:
                     format: date-time
       x-implementation-status: implemented-slice1
       description: TESTER chỉ xem giao dịch của mình; ADMIN xem toàn bộ. Sắp xếp acceptedAt DESC, executionId DESC.
+  /executions/close-submission:
+    post:
+      tags: [Mobile - Executions]
+      summary: Khép khóa chưa tạo execution để phục hồi form bị kẹt
+      x-implementation-status: implemented-slice1
+      description: >-
+        Thao tác ghi, dùng cùng khóa transaction với create. Chỉ khép nếu chưa có execution;
+        yêu cầu create đến trễ bằng khóa đã khép trả 409 SUBMISSION_CLOSED.
+        Nếu đã có execution, trả EXECUTION_EXISTS cùng executionId, không hủy giao dịch.
+        Không gửi bản tin TCP. Phạm vi luôn là người dùng đăng nhập + khóa, kể cả ADMIN.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Khóa đã khép hoặc execution đã tồn tại
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [CLOSED_WITHOUT_EXECUTION, EXECUTION_EXISTS]
+                  executionId:
+                    type: string
+                    format: uuid
+                    description: Chỉ có khi status là EXECUTION_EXISTS
+        '400':
+          description: Idempotency-Key không hợp lệ
+        '401':
+          description: Chưa đăng nhập
   /executions/resolve:
     post:
       tags:
@@ -967,6 +1002,19 @@ paths:
                   timestamp:
                     type: string
                     format: date-time
+        '410':
+          description: Khóa đã được backend khép và chặn tạo execution đến trễ; giao diện có thể mở lại form.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [errorCode, message, timestamp]
+                properties:
+                  errorCode:
+                    type: string
+                    enum: [SUBMISSION_CLOSED]
+                  message: {type: string}
+                  timestamp: {type: string, format: date-time}
       x-implementation-status: implemented-slice1
   /executions/{id}:
     get:

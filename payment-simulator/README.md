@@ -1,13 +1,25 @@
 # ACQ Simulator — Backend Slice 1
 Môi trường mô phỏng — không chuyển tiền thật.
 
+## Kiến trúc và kế hoạch hiện tại
+
+- [Kế hoạch từng giai đoạn và checklist](docs/project-roadmap.md).
+- [Kiến trúc, trách nhiệm module và cây thư mục](docs/architecture.md).
+- Backend đã chuyển sang package theo feature; root package vẫn là vn.acq.simulator.
+- Frontend React là một app: /pos/*, /mobile/*, /admin/*; POS/Mobile dùng chung Retail.
+- Docker build cả frontend/backend; mở http://127.0.0.1:8080/pos/retail.
+- Dev frontend riêng: vào frontend, chạy npm ci rồi npm run dev. Xem frontend/README.md.
+- QR/NFC/IBFT, Cash/Balance/Reversal và phần lớn Admin vẫn là các bước dự kiến trong roadmap.
+
 ## Đã triển khai
 Java 21 + Spring Boot 3.5.16 + PostgreSQL + Flyway. Luồng:
 Đăng nhập → danh mục MOCK → Retail nhập tay → lưu execution → worker mock chấp nhận → đọc kết quả/lịch sử.
 Chống trùng theo người dùng + khóa, hash do server tính. Resolve chỉ đọc. TESTER chỉ xem execution của mình; ADMIN xem mọi execution.
 Snapshot, sự kiện, bản tin MOCK_JSON đã giới hạn dữ liệu và send_attempt được lưu.
 
-Có giao diện web demo Retail/MOCK tại http://localhost:8080/. Chưa có mobile app, ISO 8583, kết nối WAY4, Cash/Balance/Reversal hoặc API quản trị/test engine.
+Có giao diện web demo Retail/MOCK tại http://localhost:8080/. Có thêm bài thử Retail qua TCP với tập trường ISO 8583 giới hạn, mock Go tự phản hồi 0210.
+Hướng dẫn bật TCP và thử lỗi: [Retail TCP lab](docs/retail-tcp-lab.md). Mặc định vẫn dùng MOCK_JSON.
+Chưa có mobile app, profile NAPAS đầy đủ/PIN/MAC, kết nối WAY4, Cash/Balance/Reversal hoặc API quản trị/test engine.
 OpenAPI mô tả đích MVP; trường x-implementation-status phân biệt endpoint đã có và dự kiến.
 Không gọi bản tin MOCK_JSON là bằng chứng tương thích ISO/WAY4.
 
@@ -28,7 +40,9 @@ docker compose --env-file .env -f infra/compose.yaml up -d --build
 docker compose --env-file .env -f infra/compose.yaml logs backend
 ```
 Backend: http://localhost:8080. Database local: localhost:55433, database acq_simulator, user acq.
-Flyway tự chạy V1 → V2 → V3. Không chạy lại SQL bằng tay.
+Nếu Windows dành riêng cổng 55433, thêm `DB_PORT=15433` vào .env rồi chạy lại Compose.
+Khi chạy Java trực tiếp cũng đổi DB_URL sang cổng đó; backend trong Docker không cần đổi.
+Flyway tự chạy V1 → V2 → V3 → V4 → V5. Không chạy lại SQL bằng tay.
 Tài khoản demo: admin và tester, cùng mật khẩu bootstrap bạn đã đặt. Chỉ khởi tạo hash lần đầu; restart không reset mật khẩu.
 Chạy một instance backend trong Slice 1; chưa hỗ trợ nhiều worker ở các instance khác nhau khi phục hồi restart.
 
@@ -55,19 +69,18 @@ Nếu chạy backend trực tiếp, chỉ khởi động service db trong Compos
 Sau khi build và khởi động Compose, mở http://localhost:8080/.
 Đăng nhập bằng tester/admin và mật khẩu bootstrap, chọn hồ sơ/POS, nhập số tiền rồi xác nhận gửi.
 Trang hiển thị kết quả, timeline và lịch sử có phân trang. ADMIN xem lịch sử của mọi người dùng theo quyền backend.
-Giao diện dùng HTML/CSS/JavaScript trong `backend/src/main/resources/static/`, cùng địa chỉ backend nên không cần cài frontend hoặc cấu hình CORS.
+Giao diện chính là React trong `frontend/`; bản Docker đóng gói dist cùng backend nên UI/API dùng chung địa chỉ.
+Demo HTML/JavaScript cũ trong `backend/src/main/resources/static/` được giữ ở giai đoạn chuyển đổi; bản build React ghi đè index đóng gói.
 Token chỉ giữ trong bộ nhớ; tải lại trang cần đăng nhập lại. Yêu cầu và khóa chống trùng lưu trong localStorage theo ID người dùng trước khi gửi; sau khi đăng nhập lại có thể tra cứu yêu cầu đã lưu.
 Timeout/mất kết nối không tự phát lại. Tra cứu chưa tìm thấy không chứng minh yêu cầu chưa được tiếp nhận; tiếp tục tra cứu thay vì tạo lại giao dịch.
+Nếu yêu cầu lưu trên máy chưa có executionId và tra cứu chưa thấy, chọn **Khép yêu cầu và mở form**.
+Backend sẽ khép khóa chưa sử dụng để chặn yêu cầu đến trễ, hoặc trả execution đã tồn tại để tiếp tục theo dõi.
+Resolve vẫn chỉ đọc; khóa đã được khép trả 410 SUBMISSION_CLOSED để giao diện mở lại form.
 
-### Demo bằng PowerShell
-Mở PowerShell khác tại thư mục payment-simulator:
-```powershell
-$env:ACQ_BOOTSTRAP_PASSWORD = "<mật khẩu demo của bạn>"
-.\scripts\demo-retail.ps1
-```
-Kết quả mong đợi: MOCK, RESPONSE_RECEIVED, APPROVED, SameExecutionOnReplay=True.
-Script không in token/mật khẩu. Đây là demo API, chưa phải demo mobile.
-Điện thoại giả lập Android thường dùng địa chỉ host riêng thay localhost; sẽ cấu hình khi viết mobile.
+### Công cụ còn sử dụng
+- `scripts/set-retail-transport.ps1`: đổi binding giữa MOCK_JSON và TCP lab; dùng đến khi có màn hình quản trị cấu hình.
+- `tools/retail-tcp-mock/`: chương trình Go nhận 0200 và trả 0210 để thử TCP. Xem [hướng dẫn TCP](docs/retail-tcp-lab.md).
+- Script demo PowerShell cũ đã bỏ; thử giao dịch qua giao diện và kiểm tra hồi quy bằng bộ test.
 
 ## 5. Kiểm thử
 Bật Docker Desktop, từ thư mục backend:
@@ -84,6 +97,6 @@ Các ca gồm Retail đầy đủ, yêu cầu trùng, cạnh tranh cùng khóa, 
 - Không trim mật khẩu; chỉ chuẩn hóa trường nghiệp vụ được quy định (ví dụ note).
 - Seed WAY4 chỉ có profile vô hiệu hóa, không host/port hoặc policy tự đoán.
 - SQL seed dùng V3 vì V2 đã được đặt trước; không chèn V1.1 vào lịch sử migration.
-- Không có Git repository tại workspace hiện tại; chưa tạo commit.
+- Thay đổi local cần được review và commit trước khi chuyển sang máy khác.
 
 Tham khảo framework: https://docs.spring.io/spring-boot/3.5/system-requirements.html

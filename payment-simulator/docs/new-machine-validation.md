@@ -1,5 +1,8 @@
 # Kiểm tra workspace máy mới — 09/10/2026
 
+> Báo cáo lịch sử. Script demo PowerShell được nhắc bên dưới đã được gỡ ngày 16/10/2026.
+> Hướng dẫn hiện tại nằm trong README.md và docs/architecture.md; thử Retail qua giao diện hoặc bộ test.
+
 ## Phần đã xác nhận
 
 - Có README, tài liệu Slice 1, OpenAPI, migration V1–V3, code backend và RetailIntegrationTest.

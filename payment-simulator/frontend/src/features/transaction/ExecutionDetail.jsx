@@ -11,6 +11,11 @@ export default function ExecutionDetail({ detail, refresh }) {
       <dt>Mã phản hồi</dt><dd>{detail.responseCode || "—"}</dd>
       <dt>Review</dt><dd>{detail.reviewStatus}</dd>
       <dt>Connector</dt><dd>{detail.requestSnapshot?.configuration?.connector || "—"}</dd>
+      <dt>Thẻ</dt><dd>{detail.requestSnapshot?.source?.maskedIdentifier || "—"}</dd>
+      {detail.requestSnapshot?.source?.captureMode && <>
+        <dt>Cách đọc thẻ</dt><dd>{detail.requestSnapshot.source.captureMode}</dd>
+        <dt>Xử lý PIN</dt><dd>{detail.requestSnapshot.source.pinMode}</dd>
+      </>}
     </dl>
     <h3>Timeline</h3><ol>{(detail.timeline || []).map((event, index) =>
       <li key={index}>{event.eventType}<small>{formatDate(event.occurredAt)}</small></li>)}</ol>

@@ -3,6 +3,19 @@ Phiên bản 0.1 — 07/10/2026. PostgreSQL 16+; thiết kế đề xuất cho M
 Căn cứ: [Use case](use-cases.md), [Bảng chuyển trạng thái](transaction-states.md).
 DDL: [V1__initial_acq_schema.sql](../backend/src/main/resources/db/migration/V1__initial_acq_schema.sql).
 
+Bổ sung 19/10/2026: [V6__retail_mock_dataset.sql](../backend/src/main/resources/db/migration/V6__retail_mock_dataset.sql)
+thêm `merchant_settlement_accounts` và danh mục [dữ liệu dùng chung V1](test-data.md).
+Bảng mới lưu tài khoản nhận quyết toán giả lập của Merchant, chỉ MOCK/VND; chưa có hạch toán hoặc API quản trị.
+FK `(merchant_id, environment)` giữ cùng môi trường; unique index giới hạn một tài khoản mặc định đang active cho mỗi Merchant.
+Đây không phải tài khoản đích người dùng nhập cho Purchase và không thay đổi các snapshot cũ.
+V7 (`V7__shared_payment_fixture_names.sql`) đổi mã danh mục thành `PAYMENT-V1-*` và đồng bộ reference
+với `fixtures/payment-v1.json`; giữ nguyên UUID, số tài khoản và lịch sử. Thẻ/tài khoản nguồn có thể tái sử dụng
+giữa các nghiệp vụ theo policy; tài khoản quyết toán Merchant vẫn có vai trò riêng.
+
+V8 thêm `card_inputs`: owner/context, capture/PIN mode, masked PAN, payload mã hóa và expires_at.
+Execution có unique FK `card_input_id`; source_profile_id nullable khi có nguồn nhập tay, nhánh legacy vẫn cần profile.
+Thời hạn nguồn chỉ kiểm tra khi tiếp nhận mới; replay cùng khóa đọc execution cũ. Xem [luồng nguồn thẻ](card-input-flow.md).
+
 ## 1. Mục tiêu và quyết định
 - Một database cho một backend ACQ; chưa tách microservice.
 - Retail, Cash, Balance Inquiry và Reversal cùng bảng transaction_executions.
@@ -22,8 +35,11 @@ Sơ đồ nhóm các quan hệ quan trọng; các khóa ngoại chi tiết có t
 ```mermaid
 erDiagram
     APP_USERS ||--o{ TRANSACTION_EXECUTIONS : requests
-    TEST_PROFILES ||--o{ TRANSACTION_EXECUTIONS : source
+    TEST_PROFILES o|--o{ TRANSACTION_EXECUTIONS : source
+    APP_USERS ||--o{ CARD_INPUTS : prepares
+    CARD_INPUTS o|--o| TRANSACTION_EXECUTIONS : consumed_by
     MERCHANTS o|--o{ TERMINALS : owns_POS
+    MERCHANTS ||--o{ MERCHANT_SETTLEMENT_ACCOUNTS : settles_to
     TERMINALS ||--o{ TRANSACTION_EXECUTIONS : used_by
     CONNECTION_PROFILES ||--o{ CONNECTION_VERSIONS : versions
     CONNECTION_VERSIONS ||--o{ TRANSACTION_EXECUTIONS : connects

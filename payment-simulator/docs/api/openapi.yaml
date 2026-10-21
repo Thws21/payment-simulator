@@ -9,7 +9,7 @@ info:
 
 
     Hợp đồng đích MVP. Slice 1 chỉ triển khai các operation có x-implementation-status: implemented-slice1.
-    Chỉ Retail/MOCK/VND/MANUAL được gửi; các nghiệp vụ khác trả 422. Không có kết nối WAY4 thật.
+    Retail/MOCK/VND hỗ trợ nguồn legacy MANUAL hoặc cardInputId (PAN tổng hợp nhập tay/thẻ từ, NO_PIN mock). Nghiệp vụ khác trả 422. Không có kết nối WAY4 thật.
   version: 0.1.0
 servers:
   - url: http://localhost:8080/api/v1
@@ -17,6 +17,158 @@ servers:
 security:
   - BearerAuth: []
 paths:
+  /master-data/card-options:
+    get:
+      tags:
+        - Card Inputs
+      x-implementation-status: implemented-slice1
+      summary: Cách đọc thẻ/PIN và hồ sơ phù hợp POS
+      parameters:
+        - name: environment
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - MOCK
+        - name: transactionType
+          in: query
+          required: true
+          schema:
+            type: string
+            enum:
+              - RETAIL
+        - name: terminalId
+          in: query
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Thông tin đã che; các lựa chọn chưa hỗ trợ có allowed=false và reason.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardInputOptions'
+        '401':
+          description: Chưa xác thực
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - errorCode
+                  - message
+                  - timestamp
+                properties:
+                  errorCode:
+                    type: string
+                  message:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+        '422':
+          description: Ngữ cảnh hoặc Merchant/POS không khả dụng
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - errorCode
+                  - message
+                  - timestamp
+                properties:
+                  errorCode:
+                    type: string
+                  message:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+  /card-inputs:
+    post:
+      tags:
+        - Card Inputs
+      x-implementation-status: implemented-slice1
+      summary: Chuẩn bị nguồn thẻ, chưa gửi giao dịch tài chính
+      description: >-
+        Nguồn gắn với user+MOCK+RETAIL+POS, dùng một lần, hết hạn sau 10 phút trước tiếp nhận. Payload mã hóa;
+        không trả PAN/track/PIN. Không có Idempotency-Key tài chính ở bước này. Chỉ nhập tay/thẻ từ với NO_PIN
+        mock được hỗ trợ; ICC và PIN khác trả 422.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CardInputRequest'
+      responses:
+        '201':
+          description: 'Đã chuẩn bị nguồn; Cache-Control: no-store'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CardInputResponse'
+        '400':
+          description: PAN/expiry sai hoặc nguồn không rõ ràng
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - errorCode
+                  - message
+                  - timestamp
+                properties:
+                  errorCode:
+                    type: string
+                  message:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+        '401':
+          description: Chưa xác thực
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - errorCode
+                  - message
+                  - timestamp
+                properties:
+                  errorCode:
+                    type: string
+                  message:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+        '422':
+          description: Cách đọc/PIN/fixture chưa hỗ trợ
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - errorCode
+                  - message
+                  - timestamp
+                properties:
+                  errorCode:
+                    type: string
+                  message:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
   /auth/login:
     post:
       tags:
@@ -260,6 +412,7 @@ paths:
           application/json:
             schema:
               oneOf:
+                - $ref: '#/components/schemas/PreparedExecutionRequest'
                 - type: object
                   additionalProperties: false
                   required:
@@ -3076,8 +3229,217 @@ components:
                 type: string
                 format: date-time
   schemas:
+    CardInputRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - environment
+            - transactionType
+            - terminalId
+            - pinMode
+            - captureMode
+            - pan
+            - expiryYymm
+          properties:
+            environment:
+              type: string
+              enum:
+                - MOCK
+            transactionType:
+              type: string
+              enum:
+                - RETAIL
+            terminalId:
+              type: string
+              format: uuid
+            pinMode:
+              type: string
+              enum:
+                - NO_PIN
+            captureMode:
+              type: string
+              enum:
+                - MANUAL_PAN
+            pan:
+              type: string
+              pattern: ^999999[0-9]{10}$
+              writeOnly: true
+              description: Chỉ PAN tổng hợp 16 số thuộc mock, cần đúng Luhn.
+            expiryYymm:
+              type: string
+              pattern: ^[0-9]{4}$
+              writeOnly: true
+        - type: object
+          additionalProperties: false
+          required:
+            - environment
+            - transactionType
+            - terminalId
+            - pinMode
+            - captureMode
+            - sourceProfileId
+          properties:
+            environment:
+              type: string
+              enum:
+                - MOCK
+            transactionType:
+              type: string
+              enum:
+                - RETAIL
+            terminalId:
+              type: string
+              format: uuid
+            pinMode:
+              type: string
+              enum:
+                - NO_PIN
+            captureMode:
+              type: string
+              enum:
+                - MAGSTRIPE_FIXTURE
+            sourceProfileId:
+              type: string
+              format: uuid
+    CardInputResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - cardInputId
+        - maskedPan
+        - captureMode
+        - pinMode
+        - expiresAt
+      properties:
+        cardInputId:
+          type: string
+          format: uuid
+        maskedPan:
+          type: string
+        captureMode:
+          type: string
+          enum:
+            - MANUAL_PAN
+            - MAGSTRIPE_FIXTURE
+        pinMode:
+          type: string
+          enum:
+            - NO_PIN
+        expiresAt:
+          type: string
+          format: date-time
+    CardInputOptions:
+      type: object
+      additionalProperties: false
+      required:
+        - captureModes
+        - pinModes
+        - profiles
+        - notice
+      properties:
+        captureModes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - label
+              - allowed
+              - reason
+            properties:
+              code:
+                type: string
+              label:
+                type: string
+              allowed:
+                type: boolean
+              reason:
+                type: string
+        pinModes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - label
+              - allowed
+              - reason
+            properties:
+              code:
+                type: string
+              label:
+                type: string
+              allowed:
+                type: boolean
+              reason:
+                type: string
+        profiles:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - id
+              - displayName
+              - maskedIdentifier
+              - captureModes
+            properties:
+              id:
+                type: string
+                format: uuid
+              displayName:
+                type: string
+              maskedIdentifier:
+                type: string
+              captureModes:
+                type: array
+                items:
+                  type: string
+        notice:
+          type: string
+    PreparedExecutionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - environment
+        - transactionType
+        - terminalId
+        - cardInputId
+        - amountMinor
+      properties:
+        environment:
+          type: string
+          enum:
+            - MOCK
+        transactionType:
+          type: string
+          enum:
+            - RETAIL
+        terminalId:
+          type: string
+          format: uuid
+        cardInputId:
+          type: string
+          format: uuid
+        amountMinor:
+          type: string
+          pattern: ^[1-9][0-9]{0,18}$
+          maxLength: 19
+        currency:
+          type: string
+          enum:
+            - VND
+          default: VND
+        note:
+          type: string
+          nullable: true
+          maxLength: 500
     CreateExecutionRequest:
       oneOf:
+        - $ref: '#/components/schemas/PreparedExecutionRequest'
         - type: object
           additionalProperties: false
           required:

@@ -13,12 +13,27 @@ const reply = (data, status = 200) => ({ ok: status < 400, status, json: async (
 
 beforeEach(() => {
   localStorage.clear();
-  server = { executions: [], creates: [], mode: "approved", resolveStatus: 404, role: "TESTER" };
+  server = { executions: [], creates: [], prepares: [], mode: "approved", resolveStatus: 404, role: "TESTER" };
   vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
     const input = options.body ? JSON.parse(options.body) : null;
     if (url.endsWith("/auth/login")) return reply({ accessToken: "test-only", user: { id: "tester-id", username: "tester", role: server.role } });
     if (url.includes("/master-data/profiles")) return reply([{ id: "profile", displayName: "Nguồn thử", maskedIdentifier: "****1111" }]);
     if (url.includes("/master-data/terminals")) return reply([{ id: "terminal", name: "POS thử", merchantName: "Cửa hàng thử" }]);
+    if (url.includes("/master-data/card-options")) return reply({
+      captureModes: [
+        { code: "MANUAL_PAN", label: "Nhập số thẻ bằng tay", allowed: true },
+        { code: "MAGSTRIPE_FIXTURE", label: "Mô phỏng quẹt thẻ từ", allowed: true },
+        { code: "ICC_FIXTURE", label: "Mô phỏng cắm thẻ chip", allowed: false, reason: "Chưa có EMV fixture" }],
+      pinModes: [{ code: "NO_PIN", label: "Không nhập PIN (mock)", allowed: true },
+        { code: "ONLINE_PIN", label: "Online PIN", allowed: false, reason: "Chưa có khóa thử" }],
+      profiles: [{ id: "profile", displayName: "Nguồn thử", maskedIdentifier: "****0014", captureModes: ["MAGSTRIPE_FIXTURE"] }],
+      notice: "Chỉ mô phỏng nguồn thẻ; chưa xác minh PIN thật.",
+    });
+    if (url.endsWith("/card-inputs")) {
+      server.prepares.push(input);
+      return reply({ cardInputId: `card-${server.prepares.length}`, maskedPan: "************0014",
+        captureMode: input.captureMode, pinMode: "NO_PIN", expiresAt: new Date(Date.now() + 600000).toISOString() }, 201);
+    }
     if (url.endsWith("/executions/close-submission")) {
       server.resolveStatus = 410;
       return reply({ status: "CLOSED_WITHOUT_EXECUTION" });
@@ -63,7 +78,8 @@ describe("Luồng một app với các module route", () => {
     await send(user, "Tạo giao dịch mới →");
     await waitFor(() => expect(server.creates).toHaveLength(2));
     expect(server.creates[0].key).not.toBe(server.creates[1].key);
-    expect(server.creates[1].body).toEqual(body);
+    expect(server.creates[1].body).toEqual({ environment: "MOCK", transactionType: "RETAIL", terminalId: "terminal",
+      cardInputId: "card-2", amountMinor: "500000", currency: "VND", note: null });
   });
   it("pending chưa có ID: 404 giữ khóa, khép backend rồi mới mở form", async () => {
     localStorage.setItem(storageKey, JSON.stringify({ key: "old-key", body, executionId: null, completed: false }));
@@ -100,6 +116,34 @@ describe("Luồng một app với các module route", () => {
   it("TESTER không mở được trang Admin", async () => {
     await open("/admin");
     await screen.findByRole("heading", { name: "Không đủ quyền" });
+    expect(server.creates).toHaveLength(0);
+  });
+  it("PAN tay chỉ gửi tới API chuẩn bị nguồn, không vào execution hoặc localStorage", async () => {
+    const user = await open();
+    const mode = await screen.findByLabelText("Cách đọc thẻ");
+    await user.selectOptions(mode, "MANUAL_PAN");
+    await user.type(screen.getByLabelText("Số thẻ thử"), "9999990000000014");
+    await user.type(screen.getByLabelText("Ngày hết hạn (YYMM)"), "3012");
+    await send(user);
+    await waitFor(() => expect(server.creates).toHaveLength(1));
+    expect(server.prepares[0].pan).toBe("9999990000000014");
+    expect(server.creates[0].body.cardInputId).toBe("card-1");
+    expect(JSON.stringify(server.creates)).not.toContain("9999990000000014");
+    expect(localStorage.getItem(storageKey)).not.toContain("9999990000000014");
+    expect(localStorage.getItem(storageKey)).not.toContain("expiryYymm");
+    expect(screen.getByLabelText("Số thẻ thử").value).toBe("");
+    expect(screen.getByRole("option", { name: /Mô phỏng cắm thẻ chip/ }).disabled).toBe(true);
+    expect(screen.getByRole("option", { name: /Online PIN/ }).disabled).toBe(true);
+  });
+  it("làm sạch dữ liệu nhạy cảm trong pending cũ nhưng giữ khóa để resolve", async () => {
+    localStorage.setItem(storageKey, JSON.stringify({ key: "keep-this-key", body: { ...body,
+      pan: "9999990000000014", track2: "sensitive-track", note: "sensitive-note" }, encryptedPinBlock: "sensitive-pin" }));
+    await open();
+    await screen.findByText("keep-this-key");
+    const saved = localStorage.getItem(storageKey);
+    expect(saved).toContain("keep-this-key");
+    expect(saved).not.toContain("9999990000000014");
+    expect(saved).not.toContain("sensitive-");
     expect(server.creates).toHaveLength(0);
   });
 });

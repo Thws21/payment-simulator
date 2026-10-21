@@ -3,12 +3,19 @@ import { useRetail } from "./useRetail";
 import ExecutionDetail from "../transaction/ExecutionDetail";
 import ExecutionHistory from "../transaction/ExecutionHistory";
 import { formatMoney } from "../../shared/utils/format";
+import CardInputFields, { useCardOptions } from "../card-input/CardInputFields";
 
 export default function RetailWorkbench() {
   const work = useRetail();
   const [draft, setDraft] = useState(null);
   const [validation, setValidation] = useState("");
-  function prepare(event) {
+  const [terminal, setTerminal] = useState("");
+  const [captureMode, setCaptureMode] = useState("MAGSTRIPE_FIXTURE");
+  const terminalId = terminal || work.catalog.terminals[0]?.id || "";
+  const cardOptions = useCardOptions(terminalId);
+  const effectiveMode = cardOptions.data?.captureModes.find((mode) => mode.code === captureMode && mode.allowed)?.code
+    || cardOptions.data?.captureModes.find((mode) => mode.allowed)?.code || "MANUAL_PAN";
+  async function prepare(event) {
     event.preventDefault();
     if (!work.canCreate) return;
     const data = new FormData(event.currentTarget);
@@ -17,22 +24,34 @@ export default function RetailWorkbench() {
       setValidation("Số tiền phải là số nguyên dương trong giới hạn bigint."); return;
     }
     setValidation("");
-    setDraft({ environment: "MOCK", transactionType: "RETAIL", sourceInputMethod: "MANUAL",
-      sourceProfileId: data.get("profile"), terminalId: data.get("terminal"),
-      amountMinor: amount, currency: "VND", note: data.get("note").trim() || null });
+    const source = { environment: "MOCK", transactionType: "RETAIL", terminalId,
+      captureMode: effectiveMode, pinMode: data.get("pinMode") };
+    if (effectiveMode === "MANUAL_PAN") {
+      source.pan = data.get("pan"); source.expiryYymm = data.get("expiryYymm");
+      // Xóa ngay ô nhập; PAN chỉ đi tới API chuẩn bị nguồn, không vào draft hoặc pending.
+      event.currentTarget.elements.pan.value = "";
+      event.currentTarget.elements.expiryYymm.value = "";
+    } else source.sourceProfileId = data.get("profile");
+    const prepared = await work.prepareCardInput(source);
+    if (!prepared) return;
+    setDraft({ body: { environment: "MOCK", transactionType: "RETAIL", cardInputId: prepared.cardInputId,
+      terminalId, amountMinor: amount, currency: "VND", note: data.get("note").trim() || null },
+      maskedPan: prepared.maskedPan, captureMode: effectiveMode, expiresAt: prepared.expiresAt });
   }
   return <>
     {(validation || work.message) && <p className="notice" role="status">{validation || work.message}</p>}
     <div className="grid">
       <section className="card"><div className="eyebrow">NHẬP DỮ LIỆU / RETAIL</div><h2>Tạo giao dịch</h2>
         <form onSubmit={prepare}>
-          <label>Hồ sơ thử<select name="profile" required>{work.catalog.profiles.map((profile) =>
-            <option key={profile.id} value={profile.id}>{profile.displayName} · {profile.maskedIdentifier}</option>)}</select></label>
-          <label>Terminal POS<select name="terminal" required>{work.catalog.terminals.map((terminal) =>
+          <label>Terminal POS<select name="terminal" required value={terminalId} disabled={work.busy || !work.canCreate}
+            onChange={(event) => setTerminal(event.target.value)}>{work.catalog.terminals.map((terminal) =>
             <option key={terminal.id} value={terminal.id}>{terminal.name} · {terminal.merchantName}</option>)}</select></label>
+          {cardOptions.error && <p className="error" role="alert">{cardOptions.error}</p>}
+          {cardOptions.data ? <CardInputFields options={cardOptions.data} captureMode={effectiveMode}
+            onModeChange={setCaptureMode} disabled={!work.canCreate} /> : <p>Đang tải cách đọc thẻ phù hợp POS…</p>}
           <label>Số tiền (VND)<input name="amount" inputMode="numeric" defaultValue="500000" pattern="[1-9][0-9]{0,18}" required /></label>
           <label>Ghi chú<textarea name="note" maxLength={500} rows={2} /></label>
-          <button disabled={!work.canCreate || !work.catalog.profiles.length || !work.catalog.terminals.length}>
+          <button disabled={!work.canCreate || !cardOptions.data || !work.catalog.terminals.length}>
             {work.pending?.completed || work.pending?.rejected ? "Tạo giao dịch mới →" : "Xem lại và xác nhận →"}
           </button>
         </form>
@@ -55,10 +74,12 @@ export default function RetailWorkbench() {
     </div>
     <ExecutionHistory onSelect={work.select} refreshKey={`${work.pending?.key}:${work.pending?.completed}`} />
     {draft && <div className="modal-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="confirm-title" className="card modal">
-      <h2 id="confirm-title">Xác nhận gửi Retail MOCK?</h2><p>{formatMoney(draft.amountMinor)}</p><p>{draft.note}</p>
+      <h2 id="confirm-title">Xác nhận gửi Retail MOCK?</h2><p>{formatMoney(draft.body.amountMinor)}</p><p>{draft.body.note}</p>
+      <p>Thẻ: {draft.maskedPan} · {draft.captureMode} · Không nhập PIN (mock)</p>
+      <small>Nguồn thẻ dùng một lần, hết hạn lúc {new Date(draft.expiresAt).toLocaleTimeString("vi-VN")}.</small>
       <p>Chỉ gửi một yêu cầu. Backend quyết định kết quả và quản lý khóa chống trùng.</p>
       <div className="toolbar"><button className="secondary" disabled={work.busy} onClick={() => setDraft(null)}>Quay lại</button>
-        <button disabled={work.busy} onClick={async () => { const body = draft; setDraft(null); await work.send(body); }}>Xác nhận gửi</button></div>
+        <button disabled={work.busy} onClick={async () => { const body = draft.body; setDraft(null); await work.send(body); }}>Xác nhận gửi</button></div>
     </section></div>}
   </>;
 }

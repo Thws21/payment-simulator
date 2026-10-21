@@ -17,19 +17,26 @@ public class ExecutionService {
     private final ObjectMapper json;
     private final IdempotencyService keys;
     private final vn.acq.simulator.auth.CurrentUserService users;
+    private final vn.acq.simulator.transaction.port.CardInputResolver cardInputs;
     private final List<vn.acq.simulator.transaction.port.SubmissionValidator> validators;
-    public ExecutionService(JdbcTemplate db, TransactionTemplate tx, ObjectMapper json, IdempotencyService keys, List<vn.acq.simulator.transaction.port.SubmissionValidator> validators, vn.acq.simulator.auth.CurrentUserService users) {
-        this.db=db; this.tx=tx; this.json=json; this.keys=keys; this.validators=List.copyOf(validators); this.users=users;
+    public ExecutionService(JdbcTemplate db, TransactionTemplate tx, ObjectMapper json, IdempotencyService keys, List<vn.acq.simulator.transaction.port.SubmissionValidator> validators, vn.acq.simulator.auth.CurrentUserService users, vn.acq.simulator.transaction.port.CardInputResolver cardInputs) {
+        this.db=db; this.tx=tx; this.json=json; this.keys=keys; this.validators=List.copyOf(validators); this.users=users;this.cardInputs=cardInputs;
     }
     public record Create(String environment, String transactionType, UUID sourceProfileId, UUID terminalId,
-                         String amountMinor, String currency, String sourceInputMethod, String note) {}
+                         String amountMinor, String currency, String sourceInputMethod, String note, UUID cardInputId) {
+        // Giữ constructor cũ cho các bài kiểm thử và client của slice trước.
+        public Create(String environment,String transactionType,UUID sourceProfileId,UUID terminalId,
+                      String amountMinor,String currency,String sourceInputMethod,String note){
+            this(environment,transactionType,sourceProfileId,terminalId,amountMinor,currency,sourceInputMethod,note,null);
+        }
+    }
     public record Submission(boolean created, UUID id) {}
 
     public UUID activeUser(String subject) {
         return users.requireActive(subject);
     }
     private TreeMap<String,Object> canonical(Create request) {
-        if(request.environment()==null || request.transactionType()==null || request.sourceProfileId()==null || request.terminalId()==null)
+        if(request.environment()==null || request.transactionType()==null || request.terminalId()==null)
             throw new ApiException(400,"INVALID_REQUEST","Thiếu dữ liệu bắt buộc");
         return validators.stream().filter(validator->validator.supports(request)).findFirst()
             .orElseThrow(()->new ApiException(422,"SLICE_NOT_SUPPORTED","Hiện chỉ hỗ trợ Retail qua MOCK"))
@@ -53,14 +60,18 @@ public class ExecutionService {
                 """,Boolean.class,user,key)))
                 throw new ApiException(409,"SUBMISSION_CLOSED","Khóa yêu cầu đã khép; không thể tạo execution bằng khóa này");
             // Kiểm tra danh mục sau khi tìm lần cũ: vô hiệu hóa POS không làm mất khả năng phục hồi.
-            var profiles=db.queryForList("SELECT * FROM test_profiles WHERE id=? AND environment='MOCK' AND active FOR SHARE",request.sourceProfileId());
+            vn.acq.simulator.transaction.port.CardInputResolver.Source prepared = request.cardInputId()==null?null:
+                cardInputs.resolve(user,request.cardInputId(),request.terminalId());
+            UUID profileId=prepared==null?request.sourceProfileId():prepared.profileId();
+            var profiles=profileId==null?List.<Map<String,Object>>of():db.queryForList(
+                "SELECT * FROM test_profiles WHERE id=? AND environment='MOCK' AND active FOR SHARE",profileId);
             var terminals=db.queryForList("""
                 SELECT t.*,m.code AS merchant_code,m.name AS merchant_name
                 FROM terminals t JOIN merchants m ON m.id=t.merchant_id
                 WHERE t.id=? AND t.environment='MOCK' AND t.terminal_type='POS' AND t.active AND m.active
                 FOR SHARE OF t,m
                 """,request.terminalId());
-            if(profiles.isEmpty() || terminals.isEmpty())
+            if((profileId!=null && profiles.isEmpty()) || terminals.isEmpty())
                 throw new ApiException(422,"MASTER_DATA_UNAVAILABLE","Hồ sơ hoặc merchant/POS không khả dụng");
             var bindings=db.queryForList("""
                 SELECT b.*,cv.settings FROM active_configuration_bindings b
@@ -69,14 +80,18 @@ public class ExecutionService {
                 WHERE b.environment='MOCK' AND b.transaction_type='RETAIL' AND cp.active FOR SHARE OF b,cp
                 """);
             if(bindings.isEmpty()) throw new ApiException(422,"CONFIGURATION_MISSING","Chưa có cấu hình MOCK Retail hoạt động");
-            var profile=profiles.getFirst();var terminal=terminals.getFirst();var binding=bindings.getFirst();
+            var terminal=terminals.getFirst();var binding=bindings.getFirst();
             var settings=(Map<?,?>)decode(binding.get("settings"));
             if("ISO8583_TCP_LAB".equals(settings.get("connector")) && Long.parseLong(request.amountMinor())>9_999_999_999L)
                 throw new ApiException(422,"TCP_LAB_AMOUNT_RANGE","Bài thử TCP hỗ trợ tối đa 9.999.999.999 VND");
             var snapshot=new LinkedHashMap<String,Object>();
             snapshot.put("schemaVersion",1);
-            snapshot.put("source",Map.of("profileCode",profile.get("code"),"displayName",profile.get("display_name"),
-                "maskedIdentifier",profile.get("masked_identifier")));
+            if(prepared!=null) snapshot.put("source",prepared.snapshot());
+            else {
+                var profile=profiles.getFirst();
+                snapshot.put("source",Map.of("profileCode",profile.get("code"),"displayName",profile.get("display_name"),
+                    "maskedIdentifier",profile.get("masked_identifier")));
+            }
             snapshot.put("terminal",Map.of("code",terminal.get("code"),"name",terminal.get("name"),
                 "communicationCode",terminal.get("communication_code"),"type","POS"));
             snapshot.put("merchant",Map.of("code",terminal.get("merchant_code"),"name",terminal.get("merchant_name")));
@@ -87,10 +102,10 @@ public class ExecutionService {
             db.update("""
                 INSERT INTO transaction_executions(id,environment,transaction_type,requested_by,idempotency_key,
                 request_hash,source_profile_id,terminal_id,terminal_type,connection_version_id,
-                message_template_version_id,amount_minor,currency,request_snapshot,note,business_outcome)
-                VALUES (?,'MOCK','RETAIL',?,?,?,?,?,'POS',?,?,?,'VND',?::jsonb,?,'NOT_EVALUATED')
-                """,id,user,key,hash,request.sourceProfileId(),request.terminalId(),binding.get("connection_version_id"),
-                binding.get("message_template_version_id"),Long.parseLong(request.amountMinor()),encode(snapshot),body.get("note"));
+                message_template_version_id,amount_minor,currency,request_snapshot,note,business_outcome,card_input_id)
+                VALUES (?,'MOCK','RETAIL',?,?,?,?,?,'POS',?,?,?,'VND',?::jsonb,?,'NOT_EVALUATED',?)
+                """,id,user,key,hash,profileId,request.terminalId(),binding.get("connection_version_id"),
+                binding.get("message_template_version_id"),Long.parseLong(request.amountMinor()),encode(snapshot),body.get("note"),request.cardInputId());
             event(id,"ACCEPTED",Map.of("environment","MOCK"));
             return new Submission(true,id);
         });

@@ -137,5 +137,6 @@ export function useRetail() {
     });
   }
   return { pending, busy, message, catalog, detail, canCreate, send, clear, closeSubmission,
+    prepareCardInput: (body) => act(() => call("/card-inputs", { method: "POST", body })),
     resolve: () => act(lookup), select: setSelectedId, refreshDetail };
 }

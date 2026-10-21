@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @AutoConfigureMockMvc
 class RetailIntegrationTest {
-    // PostgreSQL thật trong container riêng; Flyway chạy V1, V2, V3 cho từng bộ test.
+    // PostgreSQL thật trong container riêng; Flyway chạy toàn bộ migration hiện có.
     @Container static PostgreSQLContainer<?> postgres=new PostgreSQLContainer<>("postgres:17-alpine");
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r){
         r.add("spring.datasource.url",postgres::getJdbcUrl);
@@ -42,6 +42,7 @@ class RetailIntegrationTest {
     @Autowired JdbcTemplate db;
     @Autowired ExecutionService service;
     @Autowired ExecutionWorker worker;
+    @Autowired vn.acq.simulator.cardinput.CardPayloadCipher cardCipher;
     @AfterAll static void stopWorker(@Autowired ExecutionWorker worker) { worker.stop(); }
     String token;
     final String source="20000000-0000-0000-0000-000000000001";
@@ -61,6 +62,143 @@ class RetailIntegrationTest {
         return read(mvc.perform(post("/api/v1/executions").header("Authorization","Bearer "+token)
             .header("Idempotency-Key",key).contentType("application/json").content(json.writeValueAsString(body)))
             .andExpect(status().is(status)).andReturn().getResponse().getContentAsString());
+    }
+    Map<String,Object> manualSource(){
+        return new LinkedHashMap<>(Map.of("environment","MOCK","transactionType","RETAIL","terminalId",terminal,
+            "captureMode","MANUAL_PAN","pan","9999990000000014","expiryYymm","3012","pinMode","NO_PIN"));
+    }
+    JsonNode prepareSource(Map<String,Object> input,int status)throws Exception{
+        return read(mvc.perform(post("/api/v1/card-inputs").header("Authorization","Bearer "+token)
+            .contentType("application/json").content(json.writeValueAsString(input)))
+            .andExpect(status().is(status)).andReturn().getResponse().getContentAsString());
+    }
+    Map<String,Object> preparedBody(String id){
+        var request=body("150000");request.remove("sourceProfileId");request.put("cardInputId",id);return request;
+    }
+    @Test void manualPanIsEncryptedAndExecutionOnlyReturnsMaskedSource()throws Exception{
+        var prepared=prepareSource(manualSource(),201);
+        assertThat(prepared.toString()).doesNotContain("9999990000000014","3012");
+        UUID card=UUID.fromString(prepared.path("cardInputId").asText());
+        byte[] encrypted=db.queryForObject("SELECT encrypted_payload FROM card_inputs WHERE id=?",byte[].class,card);
+        assertThat(new String(encrypted,java.nio.charset.StandardCharsets.ISO_8859_1)).doesNotContain("9999990000000014");
+        assertThat(cardCipher.decrypt(encrypted,"10000000-0000-0000-0000-000000000002:"+card)).contains("9999990000000014");
+        assertThatThrownBy(()->cardCipher.decrypt(encrypted,"wrong-owner:"+card)).isInstanceOf(IllegalStateException.class);
+        var result=submit(UUID.randomUUID().toString(),preparedBody(card.toString()),202);
+        String id=result.path("executionId").asText();
+        JsonNode detail=null;
+        for(int i=0;i<70;i++){
+            detail=read(mvc.perform(get("/api/v1/executions/"+id).header("Authorization","Bearer "+token))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            if("RESPONSE_RECEIVED".equals(detail.path("deliveryStatus").asText()))break;
+            Thread.sleep(100);
+        }
+        assertThat(detail.path("businessOutcome").asText()).isEqualTo("APPROVED");
+        assertThat(detail.path("requestSnapshot").path("source").path("captureMode").asText()).isEqualTo("MANUAL_PAN");
+        assertThat(detail.toString()).doesNotContain("9999990000000014","encrypted_payload","expiryYymm","track2");
+        assertThat(db.queryForMap("SELECT source_profile_id,card_input_id FROM transaction_executions WHERE id=?",UUID.fromString(id)))
+            .containsEntry("source_profile_id",null).containsEntry("card_input_id",card);
+    }
+    @Test void fixtureIsSingleUseButSameKeyReplaySurvivesExpiry()throws Exception{
+        var input=manualSource();input.remove("pan");input.remove("expiryYymm");
+        input.put("captureMode","MAGSTRIPE_FIXTURE");input.put("sourceProfileId","20000000-0000-0000-0000-000000000101");
+        String card=prepareSource(input,201).path("cardInputId").asText();
+        var request=preparedBody(card);String key=UUID.randomUUID().toString();
+        String id=submit(key,request,202).path("executionId").asText();
+        db.update("UPDATE card_inputs SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE id=?",UUID.fromString(card));
+        assertThat(submit(key,request,200).path("executionId").asText()).isEqualTo(id);
+        assertThat(submit(UUID.randomUUID().toString(),request,409).path("errorCode").asText()).isEqualTo("CARD_INPUT_ALREADY_USED");
+        assertThat(db.queryForObject("SELECT source_profile_id FROM transaction_executions WHERE id=?",UUID.class,UUID.fromString(id)))
+            .isEqualTo(UUID.fromString("20000000-0000-0000-0000-000000000101"));
+    }
+    @Test void expiredOwnedAndTerminalBoundInputsAreEnforced()throws Exception{
+        String card=prepareSource(manualSource(),201).path("cardInputId").asText();
+        var request=preparedBody(card);
+        request.put("terminalId","40000000-0000-0000-0000-000000000101");
+        assertThat(submit(UUID.randomUUID().toString(),request,422).path("errorCode").asText()).isEqualTo("CARD_INPUT_CONTEXT_MISMATCH");
+        request.put("terminalId",terminal);
+        String tester=token;token=loginAs("admin");
+        assertThat(submit(UUID.randomUUID().toString(),request,404).path("errorCode").asText()).isEqualTo("CARD_INPUT_NOT_FOUND");
+        token=tester;
+        db.update("UPDATE card_inputs SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE id=?",UUID.fromString(card));
+        assertThat(submit(UUID.randomUUID().toString(),request,422).path("errorCode").asText()).isEqualTo("CARD_INPUT_EXPIRED");
+    }
+    @Test void cardOptionsAndInvalidCapturePinCombinationsAreCheckedByBackend()throws Exception{
+        var options=read(mvc.perform(get("/api/v1/master-data/card-options?environment=MOCK&transactionType=RETAIL&terminalId="+terminal)
+            .header("Authorization","Bearer "+token)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(options.path("profiles").size()).isEqualTo(5);
+        assertThat(options.path("captureModes").get(2).path("allowed").asBoolean()).isFalse();
+        assertThat(options.toString()).doesNotContain("9999990000000014","track2","credentialRef");
+        var input=manualSource();input.put("pan","9999990000000015");prepareSource(input,400);
+        input=manualSource();input.put("expiryYymm","0012");prepareSource(input,400);
+        input=manualSource();input.put("pinMode","ONLINE_PIN");prepareSource(input,422);
+        input=manualSource();input.put("captureMode","ICC_FIXTURE");prepareSource(input,422);
+        input=manualSource();input.put("sourceProfileId",source);prepareSource(input,400);
+        input=manualSource();input.put("pin","123456");prepareSource(input,400);
+        String card=prepareSource(manualSource(),201).path("cardInputId").asText();
+        var ambiguous=preparedBody(card);ambiguous.put("sourceProfileId",source);
+        submit(UUID.randomUUID().toString(),ambiguous,400);
+    }
+    @Test void twoKeysCannotConsumeOneCardInputTwice()throws Exception{
+        UUID card=UUID.fromString(prepareSource(manualSource(),201).path("cardInputId").asText());
+        var request=new ExecutionService.Create("MOCK","RETAIL",null,UUID.fromString(terminal),"150000","VND",null,null,card);
+        var start=new CountDownLatch(1);
+        try(var pool=Executors.newFixedThreadPool(2)){
+            List<Future<String>> results=new ArrayList<>();
+            for(int i=0;i<2;i++)results.add(pool.submit(()->{
+                start.await();
+                try{service.create(UUID.fromString("10000000-0000-0000-0000-000000000002"),UUID.randomUUID().toString(),request);return "CREATED";}
+                catch(ApiException e){return e.code;}
+            }));
+            start.countDown();
+            assertThat(List.of(results.get(0).get(10,TimeUnit.SECONDS),results.get(1).get(10,TimeUnit.SECONDS)))
+                .containsExactlyInAnyOrder("CREATED","CARD_INPUT_ALREADY_USED");
+        }
+        assertThat(db.queryForObject("SELECT count(*) FROM transaction_executions WHERE card_input_id=?",Integer.class,card)).isEqualTo(1);
+    }
+    @Test void sharedDatasetIsLinkedUsableAndDoesNotExposeCredentials()throws Exception{
+        // Đối chiếu catalog với PostgreSQL thật để phát hiện seed bị lệch reference hoặc định danh.
+        JsonNode catalog;
+        try(var input=getClass().getResourceAsStream("/fixtures/payment-v1.json")){
+            assertThat(input).isNotNull();
+            catalog=json.readTree(input);
+        }
+        assertThat(catalog.path("cards").size()).isEqualTo(5);
+        for(JsonNode card:catalog.path("cards")){
+            var profile=db.queryForMap("SELECT credential_ref,masked_identifier FROM test_profiles WHERE id=?",
+                UUID.fromString(card.path("sourceProfileId").asText()));
+            assertThat(profile.get("credential_ref")).isEqualTo(card.path("credentialRef").asText());
+            assertThat(profile.get("masked_identifier")).isEqualTo(card.path("maskedPan").asText());
+        }
+        assertThat(db.queryForObject("""
+            SELECT count(*) FROM terminals t
+            JOIN merchants m ON m.id=t.merchant_id AND m.environment=t.environment
+            JOIN merchant_settlement_accounts a ON a.merchant_id=m.id AND a.environment=m.environment
+            WHERE t.code LIKE 'PAYMENT-V1-%' AND t.active AND m.active AND a.active
+                AND a.is_default AND a.currency='VND'
+            """,Integer.class)).isEqualTo(10);
+        for(JsonNode terminalData:catalog.path("terminals")){
+            var row=db.queryForMap("SELECT communication_code FROM terminals WHERE id=?",
+                UUID.fromString(terminalData.path("id").asText()));
+            assertThat(row.get("communication_code")).isEqualTo(terminalData.path("wireTerminalId").asText());
+        }
+        // Danh mục công khai chỉ trả dữ liệu đã che; fixture đầy đủ không được đi qua API này.
+        String profiles=mvc.perform(get("/api/v1/master-data/profiles?environment=MOCK")
+            .header("Authorization","Bearer "+token)).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+        assertThat(profiles).doesNotContain("credentialRef","credential_ref","track2","encryptedPinBlock");
+        for(JsonNode card:catalog.path("cards"))assertThat(profiles).doesNotContain(card.path("pan").asText());
+        var request=body("150000");
+        request.put("sourceProfileId",catalog.path("cards").get(0).path("sourceProfileId").asText());
+        request.put("terminalId",catalog.path("terminals").get(0).path("id").asText());
+        submit(UUID.randomUUID().toString(),request,202);
+        // Database chặn tiền tệ khác VND và hai tài khoản mặc định cho cùng Merchant.
+        assertThatThrownBy(()->db.update("UPDATE merchant_settlement_accounts SET currency='USD' WHERE code='PAYMENT-V1-A01'"))
+            .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(()->db.update("""
+            INSERT INTO merchant_settlement_accounts(environment,merchant_id,code,bank_code,account_number,account_name,currency)
+            SELECT environment,merchant_id,'TEST-DUPLICATE-DEFAULT',bank_code,'990099999999',account_name,currency
+            FROM merchant_settlement_accounts WHERE code='PAYMENT-V1-A01'
+            """)).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
     @Test void loginIgnoresSurroundingUsernameWhitespaceButPreservesPassword()throws Exception{
         for(String username:List.of("admin","admin "," admin ","\tadmin\n")) {

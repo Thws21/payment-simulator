@@ -73,14 +73,17 @@ public class ExecutionWorker {
                 """);
             if(rows.isEmpty())return null;
             var e=rows.getFirst();UUID id=(UUID)e.get("id");
+            // Profile vẫn được khóa riêng: PostgreSQL không cho khóa phía nullable của LEFT JOIN.
+            boolean profileAvailable=e.get("source_profile_id")==null || !db.queryForList(
+                "SELECT id FROM test_profiles WHERE id=? AND active FOR SHARE",e.get("source_profile_id")).isEmpty();
             var valid=db.queryForList("""
                 SELECT t.id FROM terminals t JOIN merchants m ON m.id=t.merchant_id
-                JOIN test_profiles p ON p.id=? JOIN connection_versions cv ON cv.id=?
+                LEFT JOIN test_profiles p ON p.id=? JOIN connection_versions cv ON cv.id=?
                 JOIN connection_profiles cp ON cp.id=cv.profile_id
-                WHERE t.id=? AND t.active AND m.active AND p.active AND cp.active
-                FOR SHARE OF t,m,p,cp
+                WHERE t.id=? AND t.active AND m.active AND (p.active OR p.id IS NULL) AND cp.active
+                FOR SHARE OF t,m,cp
                 """,e.get("source_profile_id"),e.get("connection_version_id"),e.get("terminal_id"));
-            if(valid.isEmpty()){
+            if(valid.isEmpty() || !profileAvailable){
                 db.update("UPDATE transaction_executions SET delivery_status='FAILED_NOT_SENT' WHERE id=?",id);
                 service.event(id,"FAILED_NOT_SENT",Map.of("reason","Dữ liệu thử hoặc kết nối đã vô hiệu hóa"));
                 return null;

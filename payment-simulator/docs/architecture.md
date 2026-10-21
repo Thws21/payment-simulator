@@ -254,3 +254,10 @@ Trường hợp Node thiếu bộ nhớ, chạy riêng sau Java với
 Đây là cách kiểm tra trên máy local hạn chế tài nguyên, không phải cấu hình hiệu năng mục tiêu.
 
 Nguồn công cụ: [Vite guide](https://vite.dev/guide/), [React Router routing](https://reactrouter.com/start/declarative/routing).
+
+## 9. Nguồn thẻ dùng chung (19/10/2026)
+
+Package `cardinput` cung cấp options/API chuẩn bị nguồn, fixture lookup và mã hóa payload.
+Lifecycle chỉ gọi port `CardInputResolver`, nhận reference/profile ID và snapshot đã che.
+Không truyền PAN/track vào snapshot, timeline hoặc pending storage. Frontend dùng feature `card-input`
+chung cho POS/Mobile. Xem [luồng và API](card-input-flow.md); codec TCP lab vẫn giữ tập DE cũ.

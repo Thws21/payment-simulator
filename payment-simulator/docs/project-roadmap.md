@@ -1,6 +1,6 @@
 # Kế hoạch phát triển ACQ Simulator theo từng bước
 
-Cập nhật: 16/10/2026. Đây là checklist làm việc, không phải xác nhận toàn bộ đặc tả NAPAS đã được đáp ứng.
+Cập nhật: 19/10/2026. Đây là checklist làm việc, không phải xác nhận toàn bộ đặc tả NAPAS đã được đáp ứng.
 
 ## 1. Mục tiêu và cách dùng checklist
 
@@ -29,7 +29,7 @@ ACQ điều phối yêu cầu và xử lý bằng chứng phản hồi; không t
 
 ## 3. Hiện trạng trước khi mở rộng nghiệp vụ
 
-- [x] Java 21, Spring Boot, PostgreSQL, JDBC, Flyway V1–V5.
+- [x] Java 21, Spring Boot, PostgreSQL, JDBC, Flyway V1–V8.
 - [x] Đăng nhập JWT, BCrypt; TESTER xem dữ liệu của mình, ADMIN đọc theo quyền backend.
 - [x] Retail / MOCK / VND / MANUAL qua API.
 - [x] Idempotency theo người dùng + khóa, hash ở backend.
@@ -55,6 +55,9 @@ ACQ điều phối yêu cầu và xử lý bằng chứng phản hồi; không t
 | [ ] | A04 | Lập bảng truy xuất đặc tả Part I/II | Mỗi MTI/DE3/DE22/DE bắt buộc có tài liệu, mục/trang và ví dụ |
 | [ ] | A05 | Phân tích phạm vi Part III | Chọn loại file nào cần mô phỏng/đối soát; phần nào ngoài MVP phải ghi rõ |
 | [ ] | A06 | Đối chiếu OpenAPI với code | Endpoint implemented/planned chính xác; không coi outline là API đã chạy |
+
+Đã có [mapping Retail/POS Purchase](retail-message-mapping.md), đối chiếu Part I trang 19 và Part II trang 83–86.
+A04 còn mở vì chưa lập bảng tương ứng cho Cash, Balance và Reversal; profile Retail cũng còn các điểm cần xác minh.
 
 **Chốt trước khi đi tiếp:** không mặc định Balance là 0100, không suy ra DE22 từ tên thiết bị,
 không coi mọi VietQR là Purchase, không chọn 0400/0420 bằng suy đoán.
@@ -87,6 +90,11 @@ vẫn là lớp điều phối cho Retail hiện có; sẽ chia nhỏ dần khi 
 | [x] | C01 | Lab framing/bitmap/DE | Gửi 0200, nhận 0210 bằng codec Java và Go độc lập |
 | [x] | C02 | Phản hồi không chắc chắn | Mã chưa ánh xạ không tự coi là declined/approved; yêu cầu review |
 | [ ] | C03 | Chốt mapping Retail | PAN giả qua credential reference, terminal/merchant, entry mode; nguồn từng trường rõ ràng |
+| [x] | C03a | Lập bảng đối chiếu Retail | [Ma trận 38 DE](retail-message-mapping.md), nguồn dữ liệu, quy tắc và khoảng thiếu so với code lab; hoàn thành phần tài liệu |
+| [ ] | C03b | Chốt profile và fixture Retail | Chọn cách đọc thẻ/PIN, xác minh điểm mở trong mapping, chuẩn bị ID và golden vectors hợp lệ |
+| [x] | C03c | Chuẩn bị danh mục thử V1 | [Catalog, V6 và V7](test-data.md): 5 Merchant, 10 POS, 5 nguồn thử, 5 tài khoản nhận MOCK/VND; tên dùng chung, chưa có handler đọc thẻ/PIN |
+| [x] | C03e | Đổi tên danh mục dùng chung | V7 và catalog payment-v1: PAYMENT-V1-*, giữ UUID/wire ID/tài khoản và snapshot lịch sử; không giới hạn nguồn thẻ theo tên Retail |
+| [x] | C03d | Form/API nguồn thẻ | [V8 và luồng nguồn thẻ](card-input-flow.md): PAN tổng hợp nhập tay/fixture thẻ từ, NO_PIN mock; chip/PIN khác khóa, pending không lưu bí mật; TCP lab chưa thêm DE |
 | [ ] | C04 | Codec theo profile NAPAS | Tách framing/field definition/validation khỏi bài lab; golden vectors theo đặc tả |
 | [ ] | C05 | Trace đã lọc | Lưu/đọc MTI, bitmap, DE; che dữ liệu trước khi serialize JSON/log |
 | [ ] | C06 | Bộ kịch bản mock độc lập | 00, từ chối, không phản hồi, ngắt kết nối, duplicate, sai correlation, frame hỏng |
@@ -211,6 +219,11 @@ Part I/II/III là trọng tâm nghiệp vụ; khi kết nối môi trường đ�
 | 16/10/2026 | Retail TCP lab | API → Java → Go → 0210/00; replay cùng khóa giữ execution | Tập trường lab, chưa PIN/MAC |
 | 16/10/2026 | Khép pending key | 20 tests Java trước refactor; xử lý cạnh tranh create/close | Không thay thế hủy giao dịch tài chính |
 | 16/10/2026 | Đợt tổ chức lại | 20 tests Java, 5 tests React đạt; frontend/Docker build đạt; 4 route React và asset trả 200, API chưa đăng nhập trả 401 | Cần nghiệm thu UI thực tế B07; nghiệp vụ planned vẫn để trống |
+| 19/10/2026 | Mapping và dữ liệu Retail V1 | Ma trận 38 DE; 21 tests Java đạt trên PostgreSQL 17, gồm V6, liên kết 10 POS/5 Merchant/5 tài khoản, API che PAN và tạo execution bằng nguồn/POS mới | Chưa nhận PAN nhập tay, provider fixture/chip/PIN, chọn scenario hoặc quyết toán |
+| 19/10/2026 | Nạp dữ liệu local | Docker build/up backend thành công; Flyway V6 success; query DB local đếm đúng 5 Merchant, 10 POS, 5 profile, 5 tài khoản nhận V1 | Dữ liệu sẵn cho luồng Retail hiện có; không chứng minh xử lý thẻ/PIN |
+| 19/10/2026 | Danh mục dùng chung | 22 tests Java đạt; test nâng V6→V7 giữ UUID, liên kết và snapshot cũ, đồng bộ catalog payment-v1 | Tái sử dụng nguồn dữ liệu theo nghiệp vụ; không mở Cash/Balance/Reversal hoặc đổi POS thành ATM |
+| 19/10/2026 | V7 trên local | Flyway V7 success; 5/10/5/5 bản ghi PAYMENT-V1; 8 executions, 14 messages và fingerprint snapshot giữ nguyên; Retail HTTP 200 | Cần reload danh mục để thấy tên mới |
+| 19/10/2026 | Form/API nguồn thẻ V8 | 27 tests Java, 7 tests React đạt; OpenAPI hợp lệ, frontend/Docker build đạt; local V8 success, hai nhánh chuẩn bị nguồn hoạt động, page/asset 200 | PAN tổng hợp nhập tay/thẻ từ, NO_PIN mock; chip/PIN khác khóa; TCP lab chưa thêm DE; chưa có retention/rotation khóa |
 
 ## 16. Tài liệu liên quan
 

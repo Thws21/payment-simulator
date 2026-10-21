@@ -11,8 +11,12 @@ import vn.acq.simulator.transaction.port.SubmissionValidator;
 public class RetailRequestValidator implements SubmissionValidator {
     public boolean supports(Create request) { return "MOCK".equals(request.environment()) && "RETAIL".equals(request.transactionType()); }
     public TreeMap<String,Object> canonical(Create r) {
-        if(r.environment()==null || r.transactionType()==null || r.sourceProfileId()==null || r.terminalId()==null)
+        if(r.environment()==null || r.transactionType()==null || r.terminalId()==null)
             throw new ApiException(400,"INVALID_REQUEST","Thiếu dữ liệu bắt buộc");
+        if((r.sourceProfileId()==null)==(r.cardInputId()==null))
+            throw new ApiException(400,"AMBIGUOUS_CARD_SOURCE","Chọn đúng một nguồn: hồ sơ cũ hoặc cardInputId");
+        if(r.cardInputId()!=null && r.sourceInputMethod()!=null)
+            throw new ApiException(400,"AMBIGUOUS_CARD_SOURCE","Cách đọc thẻ được xác định bởi cardInputId");
         if(!"MOCK".equals(r.environment()) || !"RETAIL".equals(r.transactionType()))
             throw new ApiException(422,"SLICE_NOT_SUPPORTED","Slice 1 chỉ hỗ trợ Retail qua MOCK");
         String currency=r.currency()==null?"VND":r.currency();
@@ -27,9 +31,11 @@ public class RetailRequestValidator implements SubmissionValidator {
         if(note!=null && note.length()>500) throw new ApiException(400,"INVALID_NOTE","Ghi chú tối đa 500 ký tự");
         TreeMap<String,Object> body=new TreeMap<>();
         body.put("environment",r.environment());body.put("transactionType",r.transactionType());
-        body.put("sourceProfileId",r.sourceProfileId().toString());body.put("terminalId",r.terminalId().toString());
+        if(r.cardInputId()!=null) body.put("cardInputId",r.cardInputId().toString());
+        else {body.put("sourceProfileId",r.sourceProfileId().toString());body.put("sourceInputMethod",input);}
+        body.put("terminalId",r.terminalId().toString());
         body.put("amountMinor",r.amountMinor());body.put("currency",currency);
-        body.put("sourceInputMethod",input);body.put("note",note);
+        body.put("note",note);
         return body;
     }
 

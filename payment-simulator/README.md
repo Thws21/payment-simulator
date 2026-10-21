@@ -3,7 +3,11 @@ Môi trường mô phỏng — không chuyển tiền thật.
 
 ## Kiến trúc và kế hoạch hiện tại
 
+- [Các lệnh chạy frontend, backend, Docker, mock và bảng cổng](docs/run-commands.md).
 - [Kế hoạch từng giai đoạn và checklist](docs/project-roadmap.md).
+- [Mapping bản tin Retail theo NAPAS Part I/II và khoảng thiếu của TCP lab](docs/retail-message-mapping.md).
+- [Form đọc thẻ, API chuẩn bị nguồn và giới hạn hiện tại](docs/card-input-flow.md).
+- [Bộ dữ liệu dùng chung V1: 5 Merchant, 10 POS, 5 hồ sơ và 5 tài khoản nhận MOCK/VND](docs/test-data.md).
 - [Kiến trúc, trách nhiệm module và cây thư mục](docs/architecture.md).
 - Backend đã chuyển sang package theo feature; root package vẫn là vn.acq.simulator.
 - Frontend React là một app: /pos/*, /mobile/*, /admin/*; POS/Mobile dùng chung Retail.
@@ -42,7 +46,7 @@ docker compose --env-file .env -f infra/compose.yaml logs backend
 Backend: http://localhost:8080. Database local: localhost:55433, database acq_simulator, user acq.
 Nếu Windows dành riêng cổng 55433, thêm `DB_PORT=15433` vào .env rồi chạy lại Compose.
 Khi chạy Java trực tiếp cũng đổi DB_URL sang cổng đó; backend trong Docker không cần đổi.
-Flyway tự chạy V1 → V2 → V3 → V4 → V5. Không chạy lại SQL bằng tay.
+Flyway tự chạy V1 → V2 → V3 → V4 → V5 → V6 → V7 → V8. V6 tạo bộ dữ liệu MOCK/VND, V7 đổi tên thành danh mục dùng chung, V8 thêm nguồn thẻ mã hóa; không chạy lại SQL bằng tay.
 Tài khoản demo: admin và tester, cùng mật khẩu bootstrap bạn đã đặt. Chỉ khởi tạo hash lần đầu; restart không reset mật khẩu.
 Chạy một instance backend trong Slice 1; chưa hỗ trợ nhiều worker ở các instance khác nhau khi phục hồi restart.
 
@@ -67,11 +71,11 @@ Nếu chạy backend trực tiếp, chỉ khởi động service db trong Compos
 ## 4. Demo bằng API
 ### Demo trực quan bằng trình duyệt
 Sau khi build và khởi động Compose, mở http://localhost:8080/.
-Đăng nhập bằng tester/admin và mật khẩu bootstrap, chọn hồ sơ/POS, nhập số tiền rồi xác nhận gửi.
+Đăng nhập bằng tester/admin và mật khẩu bootstrap, chọn POS, cách đọc thẻ (PAN tổng hợp nhập tay hoặc fixture thẻ từ), giữ NO_PIN mock, nhập số tiền rồi xác nhận gửi.
 Trang hiển thị kết quả, timeline và lịch sử có phân trang. ADMIN xem lịch sử của mọi người dùng theo quyền backend.
 Giao diện chính là React trong `frontend/`; bản Docker đóng gói dist cùng backend nên UI/API dùng chung địa chỉ.
 Demo HTML/JavaScript cũ trong `backend/src/main/resources/static/` được giữ ở giai đoạn chuyển đổi; bản build React ghi đè index đóng gói.
-Token chỉ giữ trong bộ nhớ; tải lại trang cần đăng nhập lại. Yêu cầu và khóa chống trùng lưu trong localStorage theo ID người dùng trước khi gửi; sau khi đăng nhập lại có thể tra cứu yêu cầu đã lưu.
+Token chỉ giữ trong bộ nhớ; tải lại trang cần đăng nhập lại. Tham chiếu yêu cầu và khóa chống trùng lưu trong localStorage theo ID người dùng trước khi gửi; không lưu PAN/expiry/track/PIN hoặc ghi chú; sau khi đăng nhập lại có thể tra cứu yêu cầu đã lưu.
 Timeout/mất kết nối không tự phát lại. Tra cứu chưa tìm thấy không chứng minh yêu cầu chưa được tiếp nhận; tiếp tục tra cứu thay vì tạo lại giao dịch.
 Nếu yêu cầu lưu trên máy chưa có executionId và tra cứu chưa thấy, chọn **Khép yêu cầu và mở form**.
 Backend sẽ khép khóa chưa sử dụng để chặn yêu cầu đến trễ, hoặc trả execution đã tồn tại để tiếp tục theo dõi.

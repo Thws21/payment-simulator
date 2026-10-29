@@ -5,6 +5,12 @@ Phạm vi: một instance ACQ, Retail/VND/thẻ từ fixture/NO_PIN, Simulator G
 
 ## Chạy bằng cấu hình hiện có
 
+Nếu Windows báo `An Application Control policy has blocked this file` khi chạy `go run`,
+dùng môi trường Docker trong mục **Môi trường nghiệm thu độc lập** bên dưới.
+Simulator khi đó chạy trong Linux container, có sẵn `-persistent -trace`; xem log bằng
+`docker compose -f infra/retail-acceptance.compose.yaml logs -f mock` từ thư mục `payment-simulator`.
+Các lệnh chạy mock trực tiếp trên host dưới đây chỉ áp dụng khi chính sách hệ điều hành cho phép.
+
 Flyway áp dụng V10, tạo hai connection version mới: `...006` cho localhost và `...007` cho backend Docker.
 Các version cũ và binding hiện tại giữ nguyên. Từ thư mục `payment-simulator`:
 

@@ -10,6 +10,7 @@ info:
 
     Hợp đồng đích MVP. Slice 1 chỉ triển khai các operation có x-implementation-status: implemented-slice1.
     Retail/MOCK/VND hỗ trợ nguồn legacy MANUAL hoặc cardInputId (PAN tổng hợp nhập tay/thẻ từ, NO_PIN mock). Nghiệp vụ khác trả 422. Không có kết nối WAY4 thật.
+    Khi active connector là NAPAS_RETAIL_V1, chỉ cardInputId của thẻ từ fixture NO_PIN được nhận; TID/MID cần đủ 8/15 byte.
   version: 0.1.0
 servers:
   - url: http://localhost:8080/api/v1
@@ -580,6 +581,30 @@ paths:
                   acceptedAt:
                     type: string
                     format: date-time
+                  sendStartedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseDeadlineAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  timedOutAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseProcessedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  lateResponseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
                   version:
                     type: integer
                     example: 1
@@ -703,6 +728,30 @@ paths:
                   acceptedAt:
                     type: string
                     format: date-time
+                  sendStartedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseDeadlineAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  timedOutAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseProcessedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  lateResponseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
                   version:
                     type: integer
                     example: 1
@@ -806,7 +855,7 @@ paths:
                     type: string
                     format: date-time
         '422':
-          description: Cấu hình/danh mục không khả dụng, hoặc nghiệp vụ chưa triển khai trong Slice 1.
+          description: Cấu hình/danh mục không khả dụng, nghiệp vụ chưa triển khai, hoặc profile NAPAS từ chối nguồn thẻ/TID/MID hay yêu cầu provider PIN/MAC chưa có (NAPAS_CARD_SOURCE_REQUIRED, NAPAS_TERMINAL_CONFIGURATION, SECURITY_PROVIDER_REQUIRED).
           content:
             application/json:
               schema:
@@ -1071,6 +1120,30 @@ paths:
                   acceptedAt:
                     type: string
                     format: date-time
+                  sendStartedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseDeadlineAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  timedOutAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseProcessedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  lateResponseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
                   version:
                     type: integer
                     example: 1
@@ -1264,6 +1337,30 @@ paths:
                       acceptedAt:
                         type: string
                         format: date-time
+                      sendStartedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      responseDeadlineAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      timedOutAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      responseReceivedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      responseProcessedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      lateResponseReceivedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
                       version:
                         type: integer
                         example: 1
@@ -1507,6 +1604,30 @@ paths:
                   acceptedAt:
                     type: string
                     format: date-time
+                  sendStartedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseDeadlineAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  timedOutAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseProcessedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  lateResponseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
                   version:
                     type: integer
                     example: 1
@@ -1706,6 +1827,30 @@ paths:
                   acceptedAt:
                     type: string
                     format: date-time
+                  sendStartedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseDeadlineAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  timedOutAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseProcessedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  lateResponseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
                   version:
                     type: integer
                     example: 1
@@ -1829,6 +1974,30 @@ paths:
                   acceptedAt:
                     type: string
                     format: date-time
+                  sendStartedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseDeadlineAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  timedOutAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  responseProcessedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
+                  lateResponseReceivedAt:
+                    type: string
+                    format: date-time
+                    nullable: true
                   version:
                     type: integer
                     example: 1
@@ -3602,6 +3771,30 @@ components:
         acceptedAt:
           type: string
           format: date-time
+        sendStartedAt:
+          type: string
+          format: date-time
+          nullable: true
+        responseDeadlineAt:
+          type: string
+          format: date-time
+          nullable: true
+        timedOutAt:
+          type: string
+          format: date-time
+          nullable: true
+        responseReceivedAt:
+          type: string
+          format: date-time
+          nullable: true
+        responseProcessedAt:
+          type: string
+          format: date-time
+          nullable: true
+        lateResponseReceivedAt:
+          type: string
+          format: date-time
+          nullable: true
         version:
           type: integer
           example: 1
@@ -3761,6 +3954,30 @@ components:
             acceptedAt:
               type: string
               format: date-time
+            sendStartedAt:
+              type: string
+              format: date-time
+              nullable: true
+            responseDeadlineAt:
+              type: string
+              format: date-time
+              nullable: true
+            timedOutAt:
+              type: string
+              format: date-time
+              nullable: true
+            responseReceivedAt:
+              type: string
+              format: date-time
+              nullable: true
+            responseProcessedAt:
+              type: string
+              format: date-time
+              nullable: true
+            lateResponseReceivedAt:
+              type: string
+              format: date-time
+              nullable: true
             version:
               type: integer
               example: 1

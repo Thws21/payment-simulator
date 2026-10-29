@@ -86,11 +86,19 @@ export function useRetail() {
   useEffect(() => {
     if (!selectedId) return;
     const controller = new AbortController();
-    call(`/executions/${selectedId}`, { signal: controller.signal })
-      .then((result) => { if (!controller.signal.aborted) setDetail(result); })
-      .catch((error) => { if (!controller.signal.aborted) setMessage(errorMessage(error)); });
-    return () => controller.abort();
-  }, [selectedId, call]);
+    let timer;
+    async function readSelected() {
+      try {
+        const result = await call(`/executions/${selectedId}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setDetail(result);
+        // Timeout không phải kết quả cuối: tiếp tục đọc để nhận phản hồi muộn khi còn xem giao dịch.
+        if (["TIMED_OUT", "SENT_UNKNOWN"].includes(result.deliveryStatus)) timer = setTimeout(readSelected, 2000);
+      } catch (error) { if (!controller.signal.aborted) setMessage(errorMessage(error)); }
+    }
+    readSelected();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [selectedId, pending?.completed, call]);
 
   const canCreate = !initial.error && !busy && (!pending || pending.completed || pending.rejected);
   async function send(body) {

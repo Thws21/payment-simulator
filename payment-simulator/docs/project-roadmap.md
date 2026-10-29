@@ -1,6 +1,6 @@
 # Kế hoạch phát triển ACQ Simulator theo từng bước
 
-Cập nhật: 19/10/2026. Đây là checklist làm việc, không phải xác nhận toàn bộ đặc tả NAPAS đã được đáp ứng.
+Cập nhật: 29/10/2026. Đây là checklist làm việc, không phải xác nhận toàn bộ đặc tả NAPAS đã được đáp ứng.
 
 ## 1. Mục tiêu và cách dùng checklist
 
@@ -95,12 +95,17 @@ vẫn là lớp điều phối cho Retail hiện có; sẽ chia nhỏ dần khi 
 | [x] | C03c | Chuẩn bị danh mục thử V1 | [Catalog, V6 và V7](test-data.md): 5 Merchant, 10 POS, 5 nguồn thử, 5 tài khoản nhận MOCK/VND; tên dùng chung, chưa có handler đọc thẻ/PIN |
 | [x] | C03e | Đổi tên danh mục dùng chung | V7 và catalog payment-v1: PAYMENT-V1-*, giữ UUID/wire ID/tài khoản và snapshot lịch sử; không giới hạn nguồn thẻ theo tên Retail |
 | [x] | C03d | Form/API nguồn thẻ | [V8 và luồng nguồn thẻ](card-input-flow.md): PAN tổng hợp nhập tay/fixture thẻ từ, NO_PIN mock; chip/PIN khác khóa, pending không lưu bí mật; TCP lab chưa thêm DE |
-| [ ] | C04 | Codec theo profile NAPAS | Tách framing/field definition/validation khỏi bài lab; golden vectors theo đặc tả |
+| [x] | C04 | Codec theo profile NAPAS lab v1 | [49 DE](napas-field-catalog.md), framing/bitmap phụ/LLVAR/LLLVAR/TLV, builder/validator Retail, vectors cố định Java–Go; quy ước lab và giới hạn kết nối ngoài [ghi riêng](napas-codec.md) |
+| [x] | C04a | Retail thẻ từ qua codec mới | V9, nguồn mã hóa qua CardWireSource, TID/MID và STAN/RRN; hai execution qua Go thật, config được chụp và mỗi execution chỉ gửi một lần |
 | [ ] | C05 | Trace đã lọc | Lưu/đọc MTI, bitmap, DE; che dữ liệu trước khi serialize JSON/log |
-| [ ] | C06 | Bộ kịch bản mock độc lập | 00, từ chối, không phản hồi, ngắt kết nối, duplicate, sai correlation, frame hỏng |
+| [x] | C05a | Console trace tại TCP mock | `-trace` cho lab/NAPAS Retail; RX/TX, bitmap từ wire, DE đã lọc, lỗi theo giai đoạn; log từng khối và TX sau khi ghi đủ frame |
+| [x] | C06 | Bộ kịch bản mock độc lập | Go persistent hỗ trợ 00/05/91, silent/late/disconnect/duplicate/conflict/wrong-correlation/malformed/reorder; Java–Go nghiệm thu 12 kịch bản, xem retail-persistent.md |
 | [ ] | C07 | Kết nối lâu dài nếu profile yêu cầu | Sign-on/echo/reconnect và ghép nhiều pending; reconnect không phát lại tài chính |
+| [x] | C07a | TCP lâu dài cho Retail lab | V10, một reader/socket và writer tuần tự theo connection version; nhiều execution chờ, theo dõi binding active, reconnect 1–30 giây không phát lại; chưa sign-on/echo |
 | [ ] | C08 | Phản hồi muộn và unmatched | Lưu evidence append-only, ghép sau, đưa conflict vào review |
+| [x] | C08a | Nhận phản hồi Retail qua correlation bền vững | HMAC echo PAN, lookup DB theo connection version + trường ISO, late/duplicate/conflict và unmatched evidence; chưa có công cụ ghép lại unmatched thủ công |
 | [ ] | C09 | Tách transport/protocol deadline | Không coi write socket xong là phía nhận đã xử lý; kiểm tra giới hạn mỗi timeout |
+| [x] | C09a | Deadline riêng cho Retail persistent | Connect/write/response 3 giây; response deadline bắt đầu trước ghi frame, write watchdog đóng socket bị treo, timestamp nhận frame tách khỏi xử lý DB |
 
 **Nghiệm thu:** Retail qua mock ngoài tiến trình chạy được cả luồng thành công và lỗi, có bằng chứng bản tin
 và không làm mất kết quả khi reload UI/restart backend.
@@ -224,6 +229,9 @@ Part I/II/III là trọng tâm nghiệp vụ; khi kết nối môi trường đ�
 | 19/10/2026 | Danh mục dùng chung | 22 tests Java đạt; test nâng V6→V7 giữ UUID, liên kết và snapshot cũ, đồng bộ catalog payment-v1 | Tái sử dụng nguồn dữ liệu theo nghiệp vụ; không mở Cash/Balance/Reversal hoặc đổi POS thành ATM |
 | 19/10/2026 | V7 trên local | Flyway V7 success; 5/10/5/5 bản ghi PAYMENT-V1; 8 executions, 14 messages và fingerprint snapshot giữ nguyên; Retail HTTP 200 | Cần reload danh mục để thấy tên mới |
 | 19/10/2026 | Form/API nguồn thẻ V8 | 27 tests Java, 7 tests React đạt; OpenAPI hợp lệ, frontend/Docker build đạt; local V8 success, hai nhánh chuẩn bị nguồn hoạt động, page/asset 200 | PAN tổng hợp nhập tay/thẻ từ, NO_PIN mock; chip/PIN khác khóa; TCP lab chưa thêm DE; chưa có retention/rotation khóa |
+| 27/10/2026 | Codec NAPAS ASCII v1 / Retail lab | 49 DE có bảng nguồn; Java/Go so 3 golden vectors; 89 backend tests, 8 frontend tests; Docker build đạt, V9 chạy trên DB riêng; HTTP 2 approved, 05 declined, 91 unknown, timeout; replay giữ 1 send/execution; trace/context/log không lộ PAN rõ | NO_PIN lab, chưa provider PIN/MAC/HSM hoặc xác nhận kết nối NAPAS ngoài; C03b/C05/C06 còn phạm vi rộng hơn. B07 chưa nghiệm thu trình duyệt vì công cụ UI không khả dụng |
+| 27/10/2026 | Console trace TCP mock | 11 nhóm Go tests đạt; build `.exe`; kiểm tra executable trace bật/tắt, mỗi chế độ hai request TCP khớp golden response; log RX/TX có bitmap phụ rỗng, che PAN/track/account; test lỗi decode/write và log đồng thời | Không có raw frame hoặc giá trị đã che; TX xác nhận ghi socket, không xác nhận ACQ xử lý; C05 toàn hệ thống và B07 còn mở |
+| 29/10/2026 | POS Retail và TCP lâu dài | 95 backend tests đạt trên PostgreSQL/Testcontainers; 9 React tests; Go race tests; frontend/Docker build đạt. [Báo cáo Java–Go](retail-persistent-validation-2026-10-29.json): 12 kịch bản/14 executions, cùng socket, đảo thứ tự, timeout/muộn, duplicate/conflict, sai correlation, frame hỏng, mất kết nối, 05/91 và restart không phát lại. Kiểm tra đổi binding khi chưa có execution | Một instance ACQ, Retail/VND/thẻ từ/NO_PIN lab; chưa PIN/MAC/sign-on/echo hoặc NAPAS ngoài. B07 chưa nghiệm thu UI trực tiếp vì browser access host không khả dụng; bộ component và API đã đạt |
 
 ## 16. Tài liệu liên quan
 
@@ -233,4 +241,6 @@ Part I/II/III là trọng tâm nghiệp vụ; khi kết nối môi trường đ�
 - [Database](database-design.md)
 - [Hợp đồng API](api/openapi.yaml)
 - [Cách chạy TCP lab](retail-tcp-lab.md)
+- [Codec NAPAS và Retail v1: cách bật, quy ước và kiểm thử](napas-codec.md)
+- [POS Retail và TCP lâu dài: chạy, nghiệm thu và giới hạn](retail-persistent.md)
 - [Slice 1 ban đầu — tài liệu lịch sử](slice1-implementation.md)

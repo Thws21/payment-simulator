@@ -21,7 +21,7 @@ beforeEach(() => {
     if (url.includes("/master-data/terminals")) return reply([{ id: "terminal", name: "POS thử", merchantName: "Cửa hàng thử" }]);
     if (url.includes("/master-data/card-options")) return reply({
       captureModes: [
-        { code: "MANUAL_PAN", label: "Nhập số thẻ bằng tay", allowed: true },
+        { code: "MANUAL_PAN", label: "Nhập số thẻ bằng tay", allowed: !server.napas, reason: server.napas ? "Profile NAPAS Retail v1 chỉ hỗ trợ thẻ từ fixture" : "" },
         { code: "MAGSTRIPE_FIXTURE", label: "Mô phỏng quẹt thẻ từ", allowed: true },
         { code: "ICC_FIXTURE", label: "Mô phỏng cắm thẻ chip", allowed: false, reason: "Chưa có EMV fixture" }],
       pinModes: [{ code: "NO_PIN", label: "Không nhập PIN (mock)", allowed: true },
@@ -72,6 +72,33 @@ async function send(user, button = "Xem lại và xác nhận →") {
   await user.click(screen.getByRole("button", { name: "Xác nhận gửi", exact: true }));
 }
 describe("Luồng một app với các module route", () => {
+  it("chặn số tiền ngoài phạm vi trước khi chuẩn bị thẻ và hiển thị terminal khi xác nhận", async () => {
+    const user = await open();
+    const amount = await screen.findByLabelText(/Số tiền \(VND\)/);
+    const prepare = await screen.findByRole("button", { name: "Xem lại và xác nhận →", exact: true });
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    for (const value of ["0", "1.5", "-1"]) {
+      await user.clear(amount); await user.type(amount, value); await user.click(prepare);
+      expect(server.prepares).toHaveLength(0); expect(server.creates).toHaveLength(0);
+    }
+    await user.clear(amount); await user.type(amount, "9999999999"); await user.click(prepare);
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(screen.getByText(/Terminal:.*Môi trường: MOCK/)).toBeTruthy();
+    expect(server.creates).toHaveLength(0);
+    await user.dblClick(screen.getByRole("button", { name: "Xác nhận gửi", exact: true }));
+    await waitFor(() => expect(server.creates).toHaveLength(1));
+  });
+  it("profile NAPAS khóa PAN tay và gửi thẻ từ bằng reference", async () => {
+    server.napas = true;
+    const user = await open();
+    const manual = await screen.findByRole("option", { name: /Nhập số thẻ bằng tay/ });
+    expect(manual.disabled).toBe(true);
+    await send(user);
+    expect(server.prepares[0].captureMode).toBe("MAGSTRIPE_FIXTURE");
+    expect(server.creates[0].body.cardInputId).toBe("card-1");
+    expect(JSON.stringify(server.creates)).not.toContain("track2");
+    expect(localStorage.getItem(storageKey)).not.toContain("999999");
+  });
   it("tạo được hai giao dịch liên tiếp với hai khóa riêng", async () => {
     const user = await open();
     await send(user);

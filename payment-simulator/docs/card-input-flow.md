@@ -1,6 +1,6 @@
 # Form chọn cách đọc thẻ và API chuẩn bị nguồn
 
-Cập nhật 19/10/2026. Phạm vi triển khai: Retail/MOCK/VND, **PAN tổng hợp nhập tay hoặc fixture thẻ từ, NO_PIN mock**.
+Cập nhật 27/10/2026. Phạm vi triển khai: Retail/MOCK/VND, **PAN tổng hợp nhập tay hoặc fixture thẻ từ, NO_PIN mock**. Profile `NAPAS_RETAIL_V1` chỉ cho fixture thẻ từ; nhánh nhập tay bị khóa trên options và bị chặn khi tạo execution.
 Chip, online/offline PIN, bypass và lỗi PIN pad vẫn hiển thị nhưng bị khóa kèm lý do.
 
 ## 1. Cách thử trên giao diện
@@ -36,8 +36,8 @@ Chọn POS → GET card-options → chọn cách đọc/PIN
 
 Backend là nơi quyết định lựa chọn hợp lệ. Sửa HTML để mở chip/PIN không vượt được validator.
 NO_PIN là policy mô phỏng hiện tại, không phải khẳng định mọi Purchase NAPAS được bỏ PIN.
-Nguồn thẻ được xác thực và chụp snapshot; codec TCP lab **chưa đóng DE2/14/22/35 hoặc các DE Purchase đầy đủ**.
-Không coi việc chọn thẻ trên form là bằng chứng PAN/track đã có trong frame TCP.
+Nguồn thẻ được xác thực và chụp snapshot. Codec `ISO8583_TCP_LAB` cũ chưa đóng DE2/14/22/35.
+Profile [NAPAS Retail v1](napas-codec.md) mới lấy plaintext từ nguồn đã mã hóa qua `CardWireSource`, đóng DE2/14/22/35 và TID/MID; trace lưu database đã lọc. Lifecycle không dựng frame từ trace đã che.
 MOCK_JSON vẫn mô phỏng kết quả, không hạch toán tài khoản hay xác minh PIN.
 
 ## 3. API đã triển khai

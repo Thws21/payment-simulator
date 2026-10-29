@@ -1,0 +1,110 @@
+{
+  "date": "2026-10-27",
+  "profile": "NAPAS_RETAIL_V1",
+  "fieldDefinitions": 49,
+  "backendTests": {
+    "peer": "Go igo8583",
+    "database": "PostgreSQL 17 / Testcontainers",
+    "skipped": 0,
+    "failed": 0,
+    "passed": 89
+  },
+  "frontendTests": {
+    "passed": 8,
+    "verifiedDate": "2026-10-26"
+  },
+  "goldenVectors": 3,
+  "dockerBuild": "passed",
+  "openapi": "valid 3.0.3",
+  "pageHttp": 200,
+  "assetHttp": 200,
+  "unauthenticatedApiHttp": 401,
+  "httpCases": [
+    {
+      "responseCode": "00",
+      "outcome": "APPROVED",
+      "amount": "150000",
+      "executionId": "b96f0090-e6a3-46ec-a836-ae285ff700c7",
+      "connector": "NAPAS_RETAIL_V1",
+      "reviewStatus": "NONE",
+      "deliveryStatus": "RESPONSE_RECEIVED"
+    },
+    {
+      "responseCode": "00",
+      "outcome": "APPROVED",
+      "amount": "230000",
+      "executionId": "287a9554-8e24-4a5a-986c-ba5255da9375",
+      "connector": "NAPAS_RETAIL_V1",
+      "reviewStatus": "NONE",
+      "deliveryStatus": "RESPONSE_RECEIVED"
+    },
+    {
+      "responseCode": "05",
+      "outcome": "DECLINED",
+      "amount": "250000",
+      "executionId": "811a5826-2b16-414c-9c49-544ca44cfd50",
+      "connector": "NAPAS_RETAIL_V1",
+      "reviewStatus": "NONE",
+      "deliveryStatus": "RESPONSE_RECEIVED"
+    },
+    {
+      "responseCode": "91",
+      "outcome": "UNKNOWN",
+      "amount": "270000",
+      "executionId": "9fb11b53-168e-4e65-9e7f-a0a9ca1d4171",
+      "connector": "NAPAS_RETAIL_V1",
+      "reviewStatus": "REQUIRED",
+      "deliveryStatus": "RESPONSE_RECEIVED"
+    },
+    {
+      "responseCode": null,
+      "outcome": "UNKNOWN",
+      "amount": "290000",
+      "executionId": "f294f090-dbdf-4ff4-9d7e-f47f87b6e1b5",
+      "connector": "NAPAS_RETAIL_V1",
+      "reviewStatus": "REQUIRED",
+      "deliveryStatus": "TIMED_OUT"
+    }
+  ],
+  "databaseAudit": [
+    {
+      "id": "b96f0090-e6a3-46ec-a836-ae285ff700c7",
+      "sends": 1,
+      "messages": 2,
+      "leaked_pan": false,
+      "leaked_context": false
+    },
+    {
+      "id": "287a9554-8e24-4a5a-986c-ba5255da9375",
+      "sends": 1,
+      "messages": 2,
+      "leaked_pan": false,
+      "leaked_context": false
+    },
+    {
+      "id": "811a5826-2b16-414c-9c49-544ca44cfd50",
+      "sends": 1,
+      "messages": 2,
+      "leaked_pan": false,
+      "leaked_context": false
+    },
+    {
+      "id": "9fb11b53-168e-4e65-9e7f-a0a9ca1d4171",
+      "sends": 1,
+      "messages": 2,
+      "leaked_pan": false,
+      "leaked_context": false
+    },
+    {
+      "id": "f294f090-dbdf-4ff4-9d7e-f47f87b6e1b5",
+      "sends": 1,
+      "messages": 1,
+      "leaked_pan": false,
+      "leaked_context": false
+    }
+  ],
+  "backendLogRawPan": false,
+  "browserAcceptance": "pending: browser and native UI tools unavailable",
+  "externalNapasCompatibility": "not verified",
+  "pinMacProvider": "not implemented"
+}

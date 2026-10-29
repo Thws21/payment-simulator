@@ -3,9 +3,11 @@ Môi trường mô phỏng — không chuyển tiền thật.
 
 ## Kiến trúc và kế hoạch hiện tại
 
+- [POS Retail và TCP lâu dài: cấu hình, môi trường nghiệm thu riêng và các ca lỗi](docs/retail-persistent.md).
 - [Các lệnh chạy frontend, backend, Docker, mock và bảng cổng](docs/run-commands.md).
 - [Kế hoạch từng giai đoạn và checklist](docs/project-roadmap.md).
 - [Mapping bản tin Retail theo NAPAS Part I/II và khoảng thiếu của TCP lab](docs/retail-message-mapping.md).
+- [Codec 49 DE và profile Retail NAPAS lab: cấu trúc, cách bật và bằng chứng kiểm thử](docs/napas-codec.md).
 - [Form đọc thẻ, API chuẩn bị nguồn và giới hạn hiện tại](docs/card-input-flow.md).
 - [Bộ dữ liệu dùng chung V1: 5 Merchant, 10 POS, 5 hồ sơ và 5 tài khoản nhận MOCK/VND](docs/test-data.md).
 - [Kiến trúc, trách nhiệm module và cây thư mục](docs/architecture.md).
@@ -21,9 +23,9 @@ Java 21 + Spring Boot 3.5.16 + PostgreSQL + Flyway. Luồng:
 Chống trùng theo người dùng + khóa, hash do server tính. Resolve chỉ đọc. TESTER chỉ xem execution của mình; ADMIN xem mọi execution.
 Snapshot, sự kiện, bản tin MOCK_JSON đã giới hạn dữ liệu và send_attempt được lưu.
 
-Có giao diện web demo Retail/MOCK tại http://localhost:8080/. Có thêm bài thử Retail qua TCP với tập trường ISO 8583 giới hạn, mock Go tự phản hồi 0210.
-Hướng dẫn bật TCP và thử lỗi: [Retail TCP lab](docs/retail-tcp-lab.md). Mặc định vẫn dùng MOCK_JSON.
-Chưa có mobile app, profile NAPAS đầy đủ/PIN/MAC, kết nối WAY4, Cash/Balance/Reversal hoặc API quản trị/test engine.
+Có giao diện web demo Retail/MOCK tại http://localhost:8080/. Codec NAPAS ASCII v1 hỗ trợ cấu trúc 49 DE; profile Retail mới đóng dữ liệu thẻ từ/TID/MID và đối chiếu phản hồi từ mock Go độc lập.
+Hướng dẫn bật profile mới và thử lỗi: [NAPAS Retail v1](docs/napas-codec.md). [TCP lab tối giản](docs/retail-tcp-lab.md) vẫn được giữ; mặc định vẫn dùng MOCK_JSON.
+Chưa có mobile app, xác nhận tương thích NAPAS bên ngoài, PIN/MAC, kết nối WAY4, Cash/Balance/Mini Statement/Reversal hoặc API quản trị/test engine.
 OpenAPI mô tả đích MVP; trường x-implementation-status phân biệt endpoint đã có và dự kiến.
 Không gọi bản tin MOCK_JSON là bằng chứng tương thích ISO/WAY4.
 
@@ -46,7 +48,7 @@ docker compose --env-file .env -f infra/compose.yaml logs backend
 Backend: http://localhost:8080. Database local: localhost:55433, database acq_simulator, user acq.
 Nếu Windows dành riêng cổng 55433, thêm `DB_PORT=15433` vào .env rồi chạy lại Compose.
 Khi chạy Java trực tiếp cũng đổi DB_URL sang cổng đó; backend trong Docker không cần đổi.
-Flyway tự chạy V1 → V2 → V3 → V4 → V5 → V6 → V7 → V8. V6 tạo bộ dữ liệu MOCK/VND, V7 đổi tên thành danh mục dùng chung, V8 thêm nguồn thẻ mã hóa; không chạy lại SQL bằng tay.
+Flyway tự chạy V1 → V2 → V3 → V4 → V5 → V6 → V7 → V8 → V9 → V10. V6 tạo bộ dữ liệu MOCK/VND, V7 đổi tên thành danh mục dùng chung, V8 thêm nguồn thẻ mã hóa, V9 thêm profile NAPAS Retail và bộ cấp STAN, V10 thêm phiên bản kết nối TCP lâu dài; không chạy lại SQL bằng tay.
 Tài khoản demo: admin và tester, cùng mật khẩu bootstrap bạn đã đặt. Chỉ khởi tạo hash lần đầu; restart không reset mật khẩu.
 Chạy một instance backend trong Slice 1; chưa hỗ trợ nhiều worker ở các instance khác nhau khi phục hồi restart.
 
@@ -82,7 +84,7 @@ Backend sẽ khép khóa chưa sử dụng để chặn yêu cầu đến trễ,
 Resolve vẫn chỉ đọc; khóa đã được khép trả 410 SUBMISSION_CLOSED để giao diện mở lại form.
 
 ### Công cụ còn sử dụng
-- `scripts/set-retail-transport.ps1`: đổi binding giữa MOCK_JSON và TCP lab; dùng đến khi có màn hình quản trị cấu hình.
+- `scripts/set-retail-transport.ps1`: đổi binding giữa MOCK_JSON, TCP lab và NAPAS Retail v1; dùng đến khi có màn hình quản trị cấu hình.
 - `tools/retail-tcp-mock/`: chương trình Go nhận 0200 và trả 0210 để thử TCP. Xem [hướng dẫn TCP](docs/retail-tcp-lab.md).
 - Script demo PowerShell cũ đã bỏ; thử giao dịch qua giao diện và kiểm tra hồi quy bằng bộ test.
 

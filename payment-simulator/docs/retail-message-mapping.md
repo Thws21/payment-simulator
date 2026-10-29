@@ -1,6 +1,8 @@
 # Mapping bản tin Retail — NAPAS POS Purchase
 
-Cập nhật: 19/10/2026. Trạng thái: **bảng đối chiếu đặc tả và phân tích khoảng thiếu**, chưa phải xác nhận codec hiện tại đạt chuẩn NAPAS.
+Cập nhật mapping gốc: 19/10/2026. Trạng thái: **bảng đối chiếu đặc tả và phân tích khoảng thiếu**, chưa phải xác nhận đạt chuẩn NAPAS.
+
+Cập nhật triển khai 27/10/2026: [codec 49 DE và profile Retail v1](napas-codec.md) đã bổ sung framing/bitmap phụ/LLVAR/LLLVAR/TLV và dữ liệu thẻ/TID/MID cho nhánh thẻ từ NO_PIN trong lab. Các bảng “hiện tại” bên dưới giữ lại mốc phân tích codec tối giản; xem hướng dẫn mới để biết phần đã thực hiện và giới hạn còn mở khi kết nối ngoài.
 
 ## 1. Mục tiêu và phạm vi
 

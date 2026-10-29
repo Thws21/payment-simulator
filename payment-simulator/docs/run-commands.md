@@ -1,7 +1,10 @@
 # Hướng dẫn câu lệnh chạy ACQ Simulator
 
-Cập nhật: 19/10/2026. Lệnh dành cho PowerShell trên Windows.
+Cập nhật: 29/10/2026. Lệnh dành cho PowerShell trên Windows.
 Thư mục dự án trên máy hiện tại: `D:\Cty\payment-simulator`.
+
+Luồng Retail với socket lâu dài, profile `LocalPersistent`/`DockerPersistent` và môi trường
+nghiệm thu độc lập trên cổng 18081 được hướng dẫn tại [retail-persistent.md](retail-persistent.md).
 
 ## 1. Bảng cổng và địa chỉ
 
@@ -14,6 +17,8 @@ Thư mục dự án trên máy hiện tại: `D:\Cty\payment-simulator`.
 | PostgreSQL mặc định của Compose | 127.0.0.1:55433 | Khi .env không có DB_PORT; máy này đã đổi vì Windows chặn cổng cũ |
 | PostgreSQL bên trong Docker | db:5432 | Backend container dùng; không đổi thành 15433 |
 | Mock Retail TCP Go | 127.0.0.1:12345 | Nhận 0200 và trả 0210 cho bài thử TCP |
+| Mock NAPAS Retail v1 | 127.0.0.1:12346 | Profile thẻ từ/VND/NO_PIN, có PAN/track/TID/MID trên wire; hỗ trợ console `-trace` |
+| POS nghiệm thu TCP lâu dài | http://127.0.0.1:18081/pos | Compose riêng trong `infra/retail-acceptance.compose.yaml`, database tmpfs với dữ liệu giả |
 
 Cổng 8080 và các cổng PostgreSQL được Compose publish trên địa chỉ loopback 127.0.0.1.
 Mock chạy với `-addr 0.0.0.0:12345` để backend trong Docker Desktop có thể kết nối từ container.
@@ -197,6 +202,18 @@ go run . -addr 0.0.0.0:12345 -delay 5s
 Chỉ một mock được giữ cổng 12345. Đừng tự gửi lại giao dịch UNKNOWN để thay thế việc tra cứu.
 Mock này phục vụ transport lab, chưa phải profile NAPAS đầy đủ hoặc hệ thống chuyển tiền thật.
 
+### Xem từng DE trên console
+
+Cả hai profile đều hỗ trợ `-trace`. Với profile Retail mới, dùng:
+
+```powershell
+cd D:\Cty\payment-simulator\tools\retail-tcp-mock
+go run . -profile napas-retail-v1 -addr 0.0.0.0:12346 -trace
+```
+
+Backend Docker cần binding `DockerNapas` thay cho `DockerTcp`. Xem [hướng dẫn console trace và mở log ở terminal khác](napas-codec.md#xem-message-ngay-trên-console-tcp-mock).
+Trace hiển thị RX/TX, MTI, STAN/RRN, độ dài, bitmap và từng DE đã lọc. Không bật cờ thì giữ hành vi log mặc định; log không chứa raw PAN/track/PIN/MAC hoặc raw frame.
+
 ## 6. Cách B — Chạy frontend riêng để sửa giao diện
 
 Giữ backend/database chạy bằng Docker theo phần 4. Mở PowerShell mới:
@@ -306,7 +323,7 @@ cd D:\Cty\payment-simulator\tools\retail-tcp-mock
 go test ./...
 ```
 
-Go hiện chưa có unit test riêng; lệnh trên kiểm tra package có build được hay không.
+Go có test golden vectors Java–Go và console trace, gồm redaction, bitmap, lỗi I/O, kết nối đồng thời và hai giao dịch TCP liên tiếp.
 Nếu máy thiếu bộ nhớ, chạy các bộ test lần lượt. Tham khảo cấu hình JVM/Node nhẹ trong [architecture.md](architecture.md).
 
 ## 9. Kiểm tra lỗi thường gặp

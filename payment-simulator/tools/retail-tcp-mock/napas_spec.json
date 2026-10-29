@@ -243,6 +243,12 @@
       "type": "string",
       "prefixer": "fixed"
     },
+    "53": {
+      "name": "Security Information (Part II 7.7.1 p129)",
+      "len": 16,
+      "type": "string",
+      "prefixer": "fixed"
+    },
     "54": {
       "name": "Additional Amounts",
       "len": 120,

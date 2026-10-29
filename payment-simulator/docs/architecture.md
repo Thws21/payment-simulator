@@ -4,7 +4,14 @@ Quyết định ngày 16/10/2026: backend Spring Boot modular monolith, một Ma
 frontend React + Vite, một app chia route; mock TCP chạy ở tiến trình riêng.
 Kế hoạch theo bước: [project-roadmap.md](project-roadmap.md).
 
+Cập nhật 27/10/2026: [codec NAPAS ASCII v1 và Retail lab](napas-codec.md) thêm định nghĩa 49 DE, framing, bitmap phụ, TLV, validator Purchase và adapter `NapasTcpConnector`. `CardWireSource` chỉ cấp dữ liệu rõ cho adapter protocol; lifecycle lưu context công khai và trace đã lọc. Các adapter mock/TCP lab cũ được giữ để hồi quy.
+
 ## 1. Ranh giới hệ thống
+
+Cập nhật 29/10/2026: profile Retail có thể bật TCP lâu dài bằng connection version V10.
+`RetailTransport` tách gửi và nhận; một reader/socket tra correlation bền vững qua lifecycle,
+kiểm tra HMAC echo và lưu evidence phản hồi muộn/trùng/mâu thuẫn. ACQ theo dõi binding đang active
+để mở socket trước giao dịch đầu tiên; reconnect không phát lại request. Xem [cách chạy và giới hạn](retail-persistent.md).
 
 ```text
 Một frontend React

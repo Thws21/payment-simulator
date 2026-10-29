@@ -24,7 +24,10 @@ public class TerminalController {
             SELECT t.id,t.code,t.name,t.communication_code AS "communicationCode",
                 t.terminal_type AS "terminalType",m.name AS "merchantName",t.operator_name AS "operatorName"
             FROM terminals t JOIN merchants m ON m.id=t.merchant_id
-            WHERE t.environment=? AND t.active AND m.active AND t.terminal_type='POS' ORDER BY t.code
+            WHERE t.environment=? AND t.active AND m.active AND t.terminal_type='POS'
+            AND (NOT EXISTS (SELECT 1 FROM active_configuration_bindings b JOIN connection_versions c ON c.id=b.connection_version_id
+                WHERE b.environment=t.environment AND b.transaction_type='RETAIL' AND c.settings->>'connector'='NAPAS_RETAIL_V1')
+                OR (t.communication_code ~ '^[ -~]{8}$' AND m.communication_code ~ '^[ -~]{15}$')) ORDER BY t.code
             """,environment);
     }
 }

@@ -66,7 +66,7 @@ public class ExecutionService {
             var profiles=profileId==null?List.<Map<String,Object>>of():db.queryForList(
                 "SELECT * FROM test_profiles WHERE id=? AND environment='MOCK' AND active FOR SHARE",profileId);
             var terminals=db.queryForList("""
-                SELECT t.*,m.code AS merchant_code,m.name AS merchant_name
+                SELECT t.*,m.code AS merchant_code,m.name AS merchant_name,m.communication_code AS merchant_communication_code
                 FROM terminals t JOIN merchants m ON m.id=t.merchant_id
                 WHERE t.id=? AND t.environment='MOCK' AND t.terminal_type='POS' AND t.active AND m.active
                 FOR SHARE OF t,m
@@ -82,7 +82,16 @@ public class ExecutionService {
             if(bindings.isEmpty()) throw new ApiException(422,"CONFIGURATION_MISSING","Chưa có cấu hình MOCK Retail hoạt động");
             var terminal=terminals.getFirst();var binding=bindings.getFirst();
             var settings=(Map<?,?>)decode(binding.get("settings"));
-            if("ISO8583_TCP_LAB".equals(settings.get("connector")) && Long.parseLong(request.amountMinor())>9_999_999_999L)
+            boolean napas="NAPAS_RETAIL_V1".equals(settings.get("connector"));
+            if(napas){
+                if(!Boolean.FALSE.equals(settings.get("requiresPin"))||!Boolean.FALSE.equals(settings.get("requiresMac")))
+                    throw new ApiException(422,"SECURITY_PROVIDER_REQUIRED","Profile yêu cầu provider PIN/MAC chưa triển khai");
+                if(prepared==null||!"MAGSTRIPE_FIXTURE".equals(prepared.snapshot().get("captureMode"))||!"NO_PIN".equals(prepared.snapshot().get("pinMode")))
+                    throw new ApiException(422,"NAPAS_CARD_SOURCE_REQUIRED","Profile NAPAS Retail v1 cần nguồn thẻ từ fixture, NO_PIN");
+                if(!terminal.get("communication_code").toString().matches("[ -~]{8}")||!terminal.get("merchant_communication_code").toString().matches("[ -~]{15}"))
+                    throw new ApiException(422,"NAPAS_TERMINAL_CONFIGURATION","POS/Merchant chưa có TID 8 byte và MID 15 byte cho profile này");
+            }
+            if(("ISO8583_TCP_LAB".equals(settings.get("connector"))||napas) && Long.parseLong(request.amountMinor())>9_999_999_999L)
                 throw new ApiException(422,"TCP_LAB_AMOUNT_RANGE","Bài thử TCP hỗ trợ tối đa 9.999.999.999 VND");
             var snapshot=new LinkedHashMap<String,Object>();
             snapshot.put("schemaVersion",1);
@@ -94,7 +103,7 @@ public class ExecutionService {
             }
             snapshot.put("terminal",Map.of("code",terminal.get("code"),"name",terminal.get("name"),
                 "communicationCode",terminal.get("communication_code"),"type","POS"));
-            snapshot.put("merchant",Map.of("code",terminal.get("merchant_code"),"name",terminal.get("merchant_name")));
+            snapshot.put("merchant",Map.of("code",terminal.get("merchant_code"),"name",terminal.get("merchant_name"),"communicationCode",terminal.get("merchant_communication_code")));
             snapshot.put("amount",Map.of("minor",request.amountMinor(),"currency","VND","minorUnits",0));
             snapshot.put("configuration",Map.of("connectionVersionId",binding.get("connection_version_id"),
                 "templateVersionId",binding.get("message_template_version_id"),"connector",settings.get("connector")));
@@ -151,6 +160,10 @@ public class ExecutionService {
             {"cash_outcome","cashOutcome"},{"review_status","reviewStatus"},{"response_code","responseCode"},{"version","version"}})
             out.put(pair[1],row.get(pair[0]));
         out.put("acceptedAt",time(row.get("accepted_at")));
+        for(String[] pair:new String[][]{{"send_started_at","sendStartedAt"},{"response_deadline_at","responseDeadlineAt"},
+            {"timed_out_at","timedOutAt"},{"response_received_at","responseReceivedAt"},
+            {"response_processed_at","responseProcessedAt"},{"late_response_received_at","lateResponseReceivedAt"}})
+            out.put(pair[1],time(row.get(pair[0])));
         out.put("responseCodeDescription","MOCK_APPROVED".equals(row.get("response_code"))?"Mock chấp nhận giao dịch":null);
         out.put("actions",Map.of(
             "recordCashOutcome",Map.of("allowed",false,"reasonCode","NOT_APPLICABLE","reason","Retail không có thao tác trả tiền"),

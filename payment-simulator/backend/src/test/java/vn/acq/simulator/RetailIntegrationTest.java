@@ -75,6 +75,166 @@ class RetailIntegrationTest {
     Map<String,Object> preparedBody(String id){
         var request=body("150000");request.remove("sourceProfileId");request.put("cardInputId",id);return request;
     }
+    UUID submitPersistent()throws Exception{
+        String pos="40000000-0000-0000-0000-000000000101";
+        var input=Map.<String,Object>of("environment","MOCK","transactionType","RETAIL","terminalId",pos,"captureMode","MAGSTRIPE_FIXTURE",
+            "sourceProfileId","20000000-0000-0000-0000-000000000101","pinMode","NO_PIN");
+        var request=preparedBody(prepareSource(input,201).path("cardInputId").asText());request.put("terminalId",pos);
+        return UUID.fromString(submit(UUID.randomUUID().toString(),request,202).path("executionId").asText());
+    }
+    UUID persistentVersion(int port,int timeout,int versionNumber){
+        UUID version=UUID.randomUUID();
+        db.update("""
+            INSERT INTO connection_versions(id,profile_id,environment,version_no,settings,created_by)
+            SELECT ?,profile_id,environment,?,settings||jsonb_build_object('port',?,'responseTimeoutMs',?),created_by
+            FROM connection_versions WHERE id='60000000-0000-0000-0000-000000000006'
+            """,version,versionNumber,port,timeout);
+        db.update("UPDATE active_configuration_bindings SET connection_version_id=?,message_template_version_id='70000000-0000-0000-0000-000000000005' WHERE environment='MOCK' AND transaction_type='RETAIL'",version);
+        return version;
+    }
+    static vn.acq.simulator.iso8583.IsoMessage persistentResponse(vn.acq.simulator.iso8583.IsoMessage request,String code){
+        Map<Integer,String> response=new TreeMap<>();
+        for(int n:new int[]{2,3,4,7,11,12,13,18,32,37,41,49})response.put(n,request.text(n));
+        response.put(5,request.text(4));response.put(9,"00000001");response.put(15,request.text(13));
+        if("00".equals(code))response.put(38,"LAB001");response.put(39,code);response.put(50,"704");
+        response.put(63,"LAB0"+request.text(37));response.put(102,"00".equals(code)?"9999990000000001":"0");
+        return vn.acq.simulator.iso8583.IsoMessage.text("0210",response,true);
+    }
+    @Test void activePersistentBindingConnectsBeforeFirstExecution()throws Exception{
+        synchronized(worker){
+            var binding=db.queryForMap("SELECT * FROM active_configuration_bindings WHERE environment='MOCK' AND transaction_type='RETAIL'");
+            try(var server=new java.net.ServerSocket(0)){
+                server.setSoTimeout(5000);
+                UUID version=persistentVersion(server.getLocalPort(),3000,201);
+                worker.refreshConnections();
+                try(var socket=server.accept()){
+                    socket.setSoTimeout(100);
+                    assertThatThrownBy(()->socket.getInputStream().read()).isInstanceOf(java.net.SocketTimeoutException.class);
+                    assertThat(db.queryForObject("SELECT count(*) FROM transaction_executions WHERE connection_version_id=?",Integer.class,version)).isZero();
+                }
+            }finally{
+                db.update("UPDATE active_configuration_bindings SET connection_version_id=?,message_template_version_id=? WHERE environment='MOCK' AND transaction_type='RETAIL'",binding.get("connection_version_id"),binding.get("message_template_version_id"));
+            }
+        }
+    }
+    @Test void persistentLateReorderedDuplicateConflictAndRecoveryAreAtomic()throws Exception{
+        synchronized(worker){
+            var binding=db.queryForMap("SELECT * FROM active_configuration_bindings WHERE environment='MOCK' AND transaction_type='RETAIL'");
+            var release=new CountDownLatch(1);var readBoth=new CountDownLatch(1);
+            try(var server=new java.net.ServerSocket(0);var peer=Executors.newSingleThreadExecutor()){
+                UUID version=persistentVersion(server.getLocalPort(),150,200);
+                var task=peer.submit(()->{try(var socket=server.accept()){
+                    socket.setSoTimeout(5000);var codec=new vn.acq.simulator.iso8583.NapasCodec();
+                    var first=codec.decodeBody(vn.acq.simulator.iso8583.IsoFraming.readBody(socket.getInputStream()));
+                    var second=codec.decodeBody(vn.acq.simulator.iso8583.IsoFraming.readBody(socket.getInputStream()));
+                    readBoth.countDown();if(!release.await(5,TimeUnit.SECONDS))throw new AssertionError("release timeout");
+                    for(var response:List.of(persistentResponse(second,"00"),persistentResponse(first,"00"),persistentResponse(first,"00"),persistentResponse(first,"05")))
+                        socket.getOutputStream().write(codec.encodeFrame(response));
+                    // Frame hoàn chỉnh nhưng body hỏng phải được lưu, không áp dụng lên execution.
+                    socket.getOutputStream().write("0020xxxxxxxxxxxxxxxxxxxx".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                }return null;});
+                UUID first=submitPersistent();worker.tick();UUID second=submitPersistent();worker.tick();
+                assertThat(readBoth.await(5,TimeUnit.SECONDS)).isTrue();
+                worker.recover();
+                assertThat(db.queryForObject("SELECT delivery_status FROM transaction_executions WHERE id=?",String.class,first)).isEqualTo("SENT_UNKNOWN");
+                Thread.sleep(200);worker.tick();
+                assertThat(db.queryForObject("SELECT delivery_status FROM transaction_executions WHERE id=?",String.class,first)).isEqualTo("TIMED_OUT");
+                release.countDown();task.get(5,TimeUnit.SECONDS);
+                long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
+                while(System.nanoTime()<deadline&&db.queryForObject("SELECT count(*) FROM message_processing_events p JOIN messages m ON m.id=p.message_id WHERE m.connection_version_id=?",Integer.class,version)<5)Thread.sleep(20);
+                for(UUID id:List.of(first,second)){
+                    var detail=service.detail(id,UUID.fromString("10000000-0000-0000-0000-000000000002"),false);
+                    assertThat(detail.get("businessOutcome")).isEqualTo("APPROVED");assertThat(detail.get("lateResponseReceivedAt")).isNotNull();
+                    assertThat(detail.get("timedOutAt")).isNotNull();
+                    assertThat(db.queryForObject("SELECT count(*) FROM send_attempts WHERE execution_id=?",Integer.class,id)).isEqualTo(1);
+                    assertThat(db.queryForMap("SELECT correlation_data FROM transaction_executions WHERE id=?",id).toString()).doesNotContain("9999990000000014");
+                }
+                assertThat(db.queryForList("SELECT result FROM message_processing_events WHERE execution_id=?",String.class,first)).containsExactly("APPLIED","DUPLICATE","CONFLICT");
+                assertThat(db.queryForObject("SELECT count(*) FROM messages WHERE connection_version_id=? AND parse_status='INVALID'",Integer.class,version)).isEqualTo(1);
+            }finally{
+                release.countDown();
+                db.update("UPDATE active_configuration_bindings SET connection_version_id=?,message_template_version_id=? WHERE environment='MOCK' AND transaction_type='RETAIL'",binding.get("connection_version_id"),binding.get("message_template_version_id"));
+            }
+        }
+    }
+    @Test void napasRetailTwoExecutionsKeepPinnedConfigAndRedactedEvidence()throws Exception{
+        synchronized(worker){
+            var binding=db.queryForMap("SELECT * FROM active_configuration_bindings WHERE environment='MOCK' AND transaction_type='RETAIL'");
+            java.net.ServerSocket server=new java.net.ServerSocket(0);int port=server.getLocalPort();
+            Process go=null;java.util.concurrent.ExecutorService peer=null;java.util.concurrent.Future<?> peerTask=null;
+            String goBinary=System.getProperty("acq.test.goMock","");
+            if(!goBinary.isEmpty()){
+                server.close();
+                go=new ProcessBuilder(goBinary,"-addr","127.0.0.1:"+port,"-profile","napas-retail-v1").redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+                boolean ready=false;
+                for(int i=0;i<100;i++){try(var probe=new java.net.Socket("127.0.0.1",port)){ready=true;break;}catch(java.io.IOException e){Thread.sleep(50);}}
+                assertThat(ready).isTrue();
+            }else{
+                peer=Executors.newSingleThreadExecutor();
+                peerTask=peer.submit(()->{for(int i=0;i<2;i++)try(var socket=server.accept()){
+                    socket.setSoTimeout(5000);var codec=new vn.acq.simulator.iso8583.NapasCodec();
+                    var request=codec.decodeBody(vn.acq.simulator.iso8583.IsoFraming.readBody(socket.getInputStream()));
+                    vn.acq.simulator.retail.NapasRetailProfile.validateRequest(request);
+                    Map<Integer,String> response=new TreeMap<>();
+                    for(int n:new int[]{2,3,4,7,11,12,13,18,32,37,41,49})response.put(n,request.text(n));
+                    response.put(5,request.text(4));response.put(9,"00000001");response.put(15,request.text(13));response.put(38,"LAB001");
+                    response.put(39,"00");response.put(50,"704");response.put(63,"LAB0"+request.text(37));response.put(102,"9999990000000001");
+                    socket.getOutputStream().write(codec.encodeFrame(vn.acq.simulator.iso8583.IsoMessage.text("0210",response,true)));
+                }return null;});
+            }
+            try{
+                UUID version=UUID.randomUUID();
+                db.update("""
+                    INSERT INTO connection_versions(id,profile_id,environment,version_no,settings,created_by)
+                    SELECT ?,profile_id,environment,100,settings||jsonb_build_object('port',?::int),created_by
+                    FROM connection_versions WHERE id='60000000-0000-0000-0000-000000000004'
+                    """,version,port);
+                String pos="40000000-0000-0000-0000-000000000101";
+                for(int i=0;i<2;i++){
+                    db.update("UPDATE active_configuration_bindings SET connection_version_id=?,message_template_version_id='70000000-0000-0000-0000-000000000005' WHERE environment='MOCK' AND transaction_type='RETAIL'",version);
+                    var options=read(mvc.perform(get("/api/v1/master-data/card-options").param("environment","MOCK").param("transactionType","RETAIL").param("terminalId",pos).header("Authorization","Bearer "+token)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+                    assertThat(options.path("captureModes").get(0).path("allowed").asBoolean()).isFalse();
+                    if(i==0){
+                        assertThat(submit(UUID.randomUUID().toString(),body("150000"),422).path("errorCode").asText()).isEqualTo("NAPAS_CARD_SOURCE_REQUIRED");
+                        String manualCard=prepareSource(manualSource(),201).path("cardInputId").asText();
+                        assertThat(submit(UUID.randomUUID().toString(),preparedBody(manualCard),422).path("errorCode").asText()).isEqualTo("NAPAS_CARD_SOURCE_REQUIRED");
+                        var legacyInput=Map.<String,Object>of("environment","MOCK","transactionType","RETAIL","terminalId",terminal,"captureMode","MAGSTRIPE_FIXTURE","sourceProfileId","20000000-0000-0000-0000-000000000101","pinMode","NO_PIN");
+                        String legacyCard=prepareSource(legacyInput,201).path("cardInputId").asText();
+                        assertThat(submit(UUID.randomUUID().toString(),preparedBody(legacyCard),422).path("errorCode").asText()).isEqualTo("NAPAS_TERMINAL_CONFIGURATION");
+                    }
+                    var input=Map.<String,Object>of("environment","MOCK","transactionType","RETAIL","terminalId",pos,"captureMode","MAGSTRIPE_FIXTURE","sourceProfileId","20000000-0000-0000-0000-000000000101","pinMode","NO_PIN");
+                    String card=prepareSource(input,201).path("cardInputId").asText();
+                    var request=preparedBody(card);request.put("terminalId",pos);String key=UUID.randomUUID().toString();
+                    String id=submit(key,request,202).path("executionId").asText();
+                    // Đổi binding trước I/O; execution đã nhận vẫn phải dùng phiên bản TCP đã chụp.
+                    db.update("UPDATE active_configuration_bindings SET connection_version_id=?,message_template_version_id=? WHERE environment='MOCK' AND transaction_type='RETAIL'",binding.get("connection_version_id"),binding.get("message_template_version_id"));
+                    worker.tick();
+                    var detail=read(mvc.perform(get("/api/v1/executions/"+id).header("Authorization","Bearer "+token)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+                    assertThat(detail.path("businessOutcome").asText()).isEqualTo("APPROVED");
+                    assertThat(detail.path("deliveryStatus").asText()).isEqualTo("RESPONSE_RECEIVED");
+                    assertThat(submit(key,request,200).path("executionId").asText()).isEqualTo(id);worker.tick();
+                    UUID execution=UUID.fromString(id);
+                    assertThat(db.queryForObject("SELECT count(*) FROM send_attempts WHERE execution_id=?",Integer.class,execution)).isEqualTo(1);
+                    assertThat(db.queryForObject("SELECT count(*) FROM messages WHERE execution_id=?",Integer.class,execution)).isEqualTo(2);
+                    String evidence=detail+db.queryForList("SELECT redacted_fields FROM messages WHERE execution_id=?",execution).toString()+db.queryForMap("SELECT correlation_data FROM transaction_executions WHERE id=?",execution);
+                    assertThat(evidence).doesNotContain("9999990000000014","9999990000000001","3012101","encrypted_payload");
+                    assertThat(evidence).contains("NAPAS_RETAIL_V1","REDACTED");
+                }
+                if(peerTask!=null)peerTask.get(5,TimeUnit.SECONDS);
+                UUID secured=UUID.randomUUID();
+                db.update("""
+                    INSERT INTO connection_versions(id,profile_id,environment,version_no,settings,created_by)
+                    SELECT ?,profile_id,environment,101,settings||'{"requiresMac":true}'::jsonb,created_by
+                    FROM connection_versions WHERE id='60000000-0000-0000-0000-000000000004'
+                    """,secured);
+                db.update("UPDATE active_configuration_bindings SET connection_version_id=?,message_template_version_id='70000000-0000-0000-0000-000000000005' WHERE environment='MOCK' AND transaction_type='RETAIL'",secured);
+                assertThat(submit(UUID.randomUUID().toString(),body("150000"),422).path("errorCode").asText()).isEqualTo("SECURITY_PROVIDER_REQUIRED");
+            }finally{
+                db.update("UPDATE active_configuration_bindings SET connection_version_id=?,message_template_version_id=? WHERE environment='MOCK' AND transaction_type='RETAIL'",binding.get("connection_version_id"),binding.get("message_template_version_id"));
+                server.close();if(peer!=null)peer.shutdownNow();if(go!=null){go.destroy();go.waitFor(5,TimeUnit.SECONDS);}
+            }
+        }
+    }
     @Test void manualPanIsEncryptedAndExecutionOnlyReturnsMaskedSource()throws Exception{
         var prepared=prepareSource(manualSource(),201);
         assertThat(prepared.toString()).doesNotContain("9999990000000014","3012");

@@ -1,5 +1,7 @@
 # Retail qua TCP: bài thử tích hợp
 
+Tài liệu này mô tả connector `ISO8583_TCP_LAB` cũ. Codec 49 DE và connector `NAPAS_RETAIL_V1` mới có [hướng dẫn riêng](napas-codec.md).
+
 Luồng: giao diện/API → execution → worker Java → TCP 0200 → mock Go → TCP 0210 → database → giao diện.
 
 Đây là môi trường MOCK. Codec chỉ gửi DE3, DE4, DE7, DE11, DE37, DE49; phản hồi thêm DE39.
@@ -16,6 +18,9 @@ Mở PowerShell tại thư mục payment-simulator:
 cd tools/retail-tcp-mock
 go run . -addr 0.0.0.0:12345
 ```
+
+Thêm `-trace` để xem bitmap, độ dài và từng DE ngay trên console: `go run . -addr 0.0.0.0:12345 -trace`.
+Không bật cờ thì giữ log tóm tắt STAN/RRN như trước. Trace chi tiết dùng danh sách trường công khai và che trường nhạy cảm; xem [cách lưu/theo dõi log ở terminal khác](napas-codec.md#xem-message-ngay-trên-console-tcp-mock).
 
 Bind 0.0.0.0 cho phép backend Docker kết nối từ container vào máy host.
 Nếu backend chạy Java trực tiếp cùng máy, có thể dùng mặc định chỉ lắng nghe 127.0.0.1:

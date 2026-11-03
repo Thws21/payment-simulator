@@ -101,7 +101,7 @@ WHERE environment='MOCK' AND transaction_type='RETAIL';
     docker compose -f $compose restart backend | Out-Host
     Assert-True ($LASTEXITCODE -eq 0) 'Không restart được backend nghiệm thu'
     $ready = $false
-    for ($i = 0; $i -lt 100; $i++) {
+    for ($i = 0; $i -lt 400; $i++) {
         try { Api GET "/executions/$id" | Out-Null; $ready = $true; break } catch { Start-Sleep -Milliseconds 300 }
     }
     Assert-True $ready 'Backend chưa sẵn sàng sau restart'

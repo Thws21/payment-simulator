@@ -1,0 +1,206 @@
+mock-1  | 2026/10/30 08:28:17 Retail TCP LAB đang nghe tại 0.0.0.0:12347; profile=acq-iso-lab-v1; response=00; delay=0s; trace=true; chưa có PIN/MAC
+mock-1  | 2026/10/30 08:28:21 Persistent connection accepted id=1
+mock-1  | 2026/10/30 08:30:24 [conn=1 profile=acq-iso-lab-v1] ERROR stage=READ_HEADER
+mock-1  | 2026/10/30 08:30:39 Persistent connection accepted id=2
+mock-1  | 2026/10/30 08:32:19 [conn=2 profile=acq-iso-lab-v1] RX MTI="0200" STAN="000039" RRN="630308000039"
+mock-1  | Body bytes: 233
+mock-1  | Frame bytes: 237
+mock-1  | Primary bitmap: F23C448128E08000
+mock-1  | Secondary bitmap: 0000000000000000
+mock-1  | DE002 Primary Account Number (PAN)                     = [REDACTED]
+mock-1  | DE003 Processing Code                                  = "010000"
+mock-1  | DE004 Transaction Amount                               = "000032100000"
+mock-1  | DE007 Transmission Date and Time (MMDDhhmmss)          = "1030083218"
+mock-1  | DE011 System Trace Audit Number (STAN)                 = "000039"
+mock-1  | DE012 Local Transaction Time (hhmmss)                  = "153218"
+mock-1  | DE013 Local Transaction Date (MMDD)                    = "1030"
+mock-1  | DE014 Expiration Date (YYMM)                           = [REDACTED]
+mock-1  | DE018 Merchant Category Code (MCC)                     = "5999"
+mock-1  | DE022 Point-of-Service Entry Mode                      = "022"
+mock-1  | DE025 Point-of-Service Condition Code                  = "00"
+mock-1  | DE032 Acquiring Institution Identification Code        = "999999"
+mock-1  | DE035 Track-2 Data                                     = [REDACTED]
+mock-1  | DE037 Retrieval Reference Number (RRN)                 = "630308000039"
+mock-1  | DE041 Card Acceptor Terminal Identification (TID)      = "LABATM01"
+mock-1  | DE042 Card Acceptor Identification Code (MID)          = "ACQLABATM000001"
+mock-1  | DE043 Card Acceptor Name/Location                      = "ACQ TEST BANK          HANOI         VNM"
+mock-1  | DE049 Transaction Currency Code                        = "704"
+mock-1  | [conn=2] END RX
+mock-1  | 2026/10/30 08:32:19 [conn=2 profile=acq-iso-lab-v1] TX MTI="0210" STAN="000039" RRN="630308000039"
+mock-1  | Body bytes: 205
+mock-1  | Frame bytes: 209
+mock-1  | Primary bitmap: FABA40010E80C002
+mock-1  | Secondary bitmap: 0000000004000000
+mock-1  | DE002 Primary Account Number (PAN)                     = [REDACTED]
+mock-1  | DE003 Processing Code                                  = "010000"
+mock-1  | DE004 Transaction Amount                               = "000032100000"
+mock-1  | DE005 Settlement Amount                                = "000032100000"
+mock-1  | DE007 Transmission Date and Time (MMDDhhmmss)          = "1030083218"
+mock-1  | DE009 Settlement Conversion Rate                       = "00000001"
+mock-1  | DE011 System Trace Audit Number (STAN)                 = "000039"
+mock-1  | DE012 Local Transaction Time (hhmmss)                  = "153218"
+mock-1  | DE013 Local Transaction Date (MMDD)                    = "1030"
+mock-1  | DE015 Settlement Date (MMDD)                           = "1030"
+mock-1  | DE018 Merchant Category Code (MCC)                     = "5999"
+mock-1  | DE032 Acquiring Institution Identification Code        = "999999"
+mock-1  | DE037 Retrieval Reference Number (RRN)                 = "630308000039"
+mock-1  | DE038 Authorization Identification Response            = "LAB001"
+mock-1  | DE039 Response Code                                    = "00"
+mock-1  | DE041 Card Acceptor Terminal Identification (TID)      = "LABATM01"
+mock-1  | DE049 Transaction Currency Code                        = "704"
+mock-1  | DE050 Settlement Currency Code                         = "704"
+mock-1  | DE063 Transaction Reference Number (TRN)               = "LAB0630308000039"
+mock-1  | DE102 From Account Identification                      = [REDACTED]
+mock-1  | [conn=2] END TX
+mock-1  | 2026/10/30 08:32:47 [conn=2 profile=acq-iso-lab-v1] RX MTI="0420" STAN="000040" RRN="630308000039"
+mock-1  | Body bytes: 275
+mock-1  | Frame bytes: 279
+mock-1  | Primary bitmap: F23C448128E08000
+mock-1  | Secondary bitmap: 0000004000000000
+mock-1  | DE002 Primary Account Number (PAN)                     = [REDACTED]
+mock-1  | DE003 Processing Code                                  = "010000"
+mock-1  | DE004 Transaction Amount                               = "000032100000"
+mock-1  | DE007 Transmission Date and Time (MMDDhhmmss)          = "1030083247"
+mock-1  | DE011 System Trace Audit Number (STAN)                 = "000040"
+mock-1  | DE012 Local Transaction Time (hhmmss)                  = "153247"
+mock-1  | DE013 Local Transaction Date (MMDD)                    = "1030"
+mock-1  | DE014 Expiration Date (YYMM)                           = [REDACTED]
+mock-1  | DE018 Merchant Category Code (MCC)                     = "5999"
+mock-1  | DE022 Point-of-Service Entry Mode                      = "022"
+mock-1  | DE025 Point-of-Service Condition Code                  = "00"
+mock-1  | DE032 Acquiring Institution Identification Code        = "999999"
+mock-1  | DE035 Track-2 Data                                     = [REDACTED]
+mock-1  | DE037 Retrieval Reference Number (RRN)                 = "630308000039"
+mock-1  | DE041 Card Acceptor Terminal Identification (TID)      = "LABATM01"
+mock-1  | DE042 Card Acceptor Identification Code (MID)          = "ACQLABATM000001"
+mock-1  | DE043 Card Acceptor Name/Location                      = "ACQ TEST BANK          HANOI         VNM"
+mock-1  | DE049 Transaction Currency Code                        = "704"
+mock-1  | DE090 Original Data Elements                           = "020000003910300832180000099999900000000000"
+mock-1  | [conn=2] END RX
+mock-1  | 2026/10/30 08:32:47 [conn=2 profile=acq-iso-lab-v1] TX MTI="0430" STAN="000040" RRN="630308000039"
+mock-1  | Body bytes: 205
+mock-1  | Frame bytes: 209
+mock-1  | Primary bitmap: FABA40010E80C002
+mock-1  | Secondary bitmap: 0000000004000000
+mock-1  | DE002 Primary Account Number (PAN)                     = [REDACTED]
+mock-1  | DE003 Processing Code                                  = "010000"
+mock-1  | DE004 Transaction Amount                               = "000032100000"
+mock-1  | DE005 Settlement Amount                                = "000032100000"
+mock-1  | DE007 Transmission Date and Time (MMDDhhmmss)          = "1030083247"
+mock-1  | DE009 Settlement Conversion Rate                       = "00000001"
+mock-1  | DE011 System Trace Audit Number (STAN)                 = "000040"
+mock-1  | DE012 Local Transaction Time (hhmmss)                  = "153247"
+mock-1  | DE013 Local Transaction Date (MMDD)                    = "1030"
+mock-1  | DE015 Settlement Date (MMDD)                           = "1030"
+mock-1  | DE018 Merchant Category Code (MCC)                     = "5999"
+mock-1  | DE032 Acquiring Institution Identification Code        = "999999"
+mock-1  | DE037 Retrieval Reference Number (RRN)                 = "630308000039"
+mock-1  | DE038 Authorization Identification Response            = "LAB001"
+mock-1  | DE039 Response Code                                    = "00"
+mock-1  | DE041 Card Acceptor Terminal Identification (TID)      = "LABATM01"
+mock-1  | DE049 Transaction Currency Code                        = "704"
+mock-1  | DE050 Settlement Currency Code                         = "704"
+mock-1  | DE063 Transaction Reference Number (TRN)               = "LAB0630308000039"
+mock-1  | DE102 From Account Identification                      = [REDACTED]
+mock-1  | [conn=2] END TX
+mock-1  | 2026/10/30 08:33:31 [conn=2 profile=acq-iso-lab-v1] RX MTI="0200" STAN="000041" RRN="630308000041"
+mock-1  | Body bytes: 233
+mock-1  | Frame bytes: 237
+mock-1  | Primary bitmap: F23C448128E08000
+mock-1  | Secondary bitmap: 0000000000000000
+mock-1  | DE002 Primary Account Number (PAN)                     = [REDACTED]
+mock-1  | DE003 Processing Code                                  = "300000"
+mock-1  | DE004 Transaction Amount                               = "000000000000"
+mock-1  | DE007 Transmission Date and Time (MMDDhhmmss)          = "1030083331"
+mock-1  | DE011 System Trace Audit Number (STAN)                 = "000041"
+mock-1  | DE012 Local Transaction Time (hhmmss)                  = "153331"
+mock-1  | DE013 Local Transaction Date (MMDD)                    = "1030"
+mock-1  | DE014 Expiration Date (YYMM)                           = [REDACTED]
+mock-1  | DE018 Merchant Category Code (MCC)                     = "5999"
+mock-1  | DE022 Point-of-Service Entry Mode                      = "022"
+mock-1  | DE025 Point-of-Service Condition Code                  = "00"
+mock-1  | DE032 Acquiring Institution Identification Code        = "999999"
+mock-1  | DE035 Track-2 Data                                     = [REDACTED]
+mock-1  | DE037 Retrieval Reference Number (RRN)                 = "630308000041"
+mock-1  | DE041 Card Acceptor Terminal Identification (TID)      = "LABATM01"
+mock-1  | DE042 Card Acceptor Identification Code (MID)          = "ACQLABATM000001"
+mock-1  | DE043 Card Acceptor Name/Location                      = "ACQ TEST BANK          HANOI         VNM"
+mock-1  | DE049 Transaction Currency Code                        = "704"
+mock-1  | [conn=2] END RX
+mock-1  | 2026/10/30 08:33:31 [conn=2 profile=acq-iso-lab-v1] TX MTI="0210" STAN="000041" RRN="630308000041"
+mock-1  | Body bytes: 248
+mock-1  | Frame bytes: 252
+mock-1  | Primary bitmap: FABA40010E80C402
+mock-1  | Secondary bitmap: 0000000004000000
+mock-1  | DE002 Primary Account Number (PAN)                     = [REDACTED]
+mock-1  | DE003 Processing Code                                  = "300000"
+mock-1  | DE004 Transaction Amount                               = "000000000000"
+mock-1  | DE005 Settlement Amount                                = "000000000000"
+mock-1  | DE007 Transmission Date and Time (MMDDhhmmss)          = "1030083331"
+mock-1  | DE009 Settlement Conversion Rate                       = "00000001"
+mock-1  | DE011 System Trace Audit Number (STAN)                 = "000041"
+mock-1  | DE012 Local Transaction Time (hhmmss)                  = "153331"
+mock-1  | DE013 Local Transaction Date (MMDD)                    = "1030"
+mock-1  | DE015 Settlement Date (MMDD)                           = "1030"
+mock-1  | DE018 Merchant Category Code (MCC)                     = "5999"
+mock-1  | DE032 Acquiring Institution Identification Code        = "999999"
+mock-1  | DE037 Retrieval Reference Number (RRN)                 = "630308000041"
+mock-1  | DE038 Authorization Identification Response            = "LAB001"
+mock-1  | DE039 Response Code                                    = "00"
+mock-1  | DE041 Card Acceptor Terminal Identification (TID)      = "LABATM01"
+mock-1  | DE049 Transaction Currency Code                        = "704"
+mock-1  | DE050 Settlement Currency Code                         = "704"
+mock-1  | DE054 Additional Amounts                               = [REDACTED]
+mock-1  | DE063 Transaction Reference Number (TRN)               = "LAB0630308000041"
+mock-1  | DE102 From Account Identification                      = [REDACTED]
+mock-1  | [conn=2] END TX
+mock-1  | 2026/10/30 08:34:59 [conn=2 profile=acq-iso-lab-v1] RX MTI="0200" STAN="000042" RRN="630308000042"
+mock-1  | Body bytes: 233
+mock-1  | Frame bytes: 237
+mock-1  | Primary bitmap: F23C448128E08000
+mock-1  | Secondary bitmap: 0000000000000000
+mock-1  | DE002 Primary Account Number (PAN)                     = [REDACTED]
+mock-1  | DE003 Processing Code                                  = "000000"
+mock-1  | DE004 Transaction Amount                               = "000065400000"
+mock-1  | DE007 Transmission Date and Time (MMDDhhmmss)          = "1030083459"
+mock-1  | DE011 System Trace Audit Number (STAN)                 = "000042"
+mock-1  | DE012 Local Transaction Time (hhmmss)                  = "153459"
+mock-1  | DE013 Local Transaction Date (MMDD)                    = "1030"
+mock-1  | DE014 Expiration Date (YYMM)                           = [REDACTED]
+mock-1  | DE018 Merchant Category Code (MCC)                     = "5999"
+mock-1  | DE022 Point-of-Service Entry Mode                      = "022"
+mock-1  | DE025 Point-of-Service Condition Code                  = "00"
+mock-1  | DE032 Acquiring Institution Identification Code        = "999999"
+mock-1  | DE035 Track-2 Data                                     = [REDACTED]
+mock-1  | DE037 Retrieval Reference Number (RRN)                 = "630308000042"
+mock-1  | DE041 Card Acceptor Terminal Identification (TID)      = "00010001"
+mock-1  | DE042 Card Acceptor Identification Code (MID)          = "SIMMER000000001"
+mock-1  | DE043 Card Acceptor Name/Location                      = "ACQ TEST BANK          HANOI         VNM"
+mock-1  | DE049 Transaction Currency Code                        = "704"
+mock-1  | [conn=2] END RX
+mock-1  | 2026/10/30 08:34:59 [conn=2 profile=acq-iso-lab-v1] TX MTI="0210" STAN="000042" RRN="630308000042"
+mock-1  | Body bytes: 205
+mock-1  | Frame bytes: 209
+mock-1  | Primary bitmap: FABA40010E80C002
+mock-1  | Secondary bitmap: 0000000004000000
+mock-1  | DE002 Primary Account Number (PAN)                     = [REDACTED]
+mock-1  | DE003 Processing Code                                  = "000000"
+mock-1  | DE004 Transaction Amount                               = "000065400000"
+mock-1  | DE005 Settlement Amount                                = "000065400000"
+mock-1  | DE007 Transmission Date and Time (MMDDhhmmss)          = "1030083459"
+mock-1  | DE009 Settlement Conversion Rate                       = "00000001"
+mock-1  | DE011 System Trace Audit Number (STAN)                 = "000042"
+mock-1  | DE012 Local Transaction Time (hhmmss)                  = "153459"
+mock-1  | DE013 Local Transaction Date (MMDD)                    = "1030"
+mock-1  | DE015 Settlement Date (MMDD)                           = "1030"
+mock-1  | DE018 Merchant Category Code (MCC)                     = "5999"
+mock-1  | DE032 Acquiring Institution Identification Code        = "999999"
+mock-1  | DE037 Retrieval Reference Number (RRN)                 = "630308000042"
+mock-1  | DE038 Authorization Identification Response            = "LAB001"
+mock-1  | DE039 Response Code                                    = "00"
+mock-1  | DE041 Card Acceptor Terminal Identification (TID)      = "00010001"
+mock-1  | DE049 Transaction Currency Code                        = "704"
+mock-1  | DE050 Settlement Currency Code                         = "704"
+mock-1  | DE063 Transaction Reference Number (TRN)               = "LAB0630308000042"
+mock-1  | DE102 From Account Identification                      = [REDACTED]
+mock-1  | [conn=2] END TX

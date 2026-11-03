@@ -1,10 +1,14 @@
 import { formatDate, formatMoney } from "../../shared/utils/format";
+import ExecutionActions from "./ExecutionActions";
 
-export default function ExecutionDetail({ detail, refresh }) {
-  if (!detail) return <p>Chọn một giao dịch trong lịch sử hoặc tạo Retail để xem kết quả.</p>;
+export default function ExecutionDetail({ detail, refresh, onCashOutcome, onReversal, onSelect, busy, canReverse = true }) {
+  if (!detail) return <div className="empty-state"><svg viewBox="0 0 40 48" aria-hidden="true"><path d="M8 3h24v41l-4-3-4 3-4-3-4 3-4-3-4 3V3Zm6 10h12m-12 7h12m-12 7h7" /></svg><div><h3>Chưa có giao dịch được chọn</h3><p>Chọn một giao dịch trong lịch sử hoặc tạo yêu cầu để xem kết quả.</p></div></div>;
   return <>
-    <div className={`outcome ${detail.businessOutcome === "APPROVED" ? "approved" : ""}`}>{detail.businessOutcome}</div>
-    <p>{detail.businessOutcome === "APPROVED" ? "Giao dịch được chấp nhận."
+    <div className={`outcome ${detail.businessOutcome === "APPROVED" || detail.reversalOutcome === "ACKNOWLEDGED" ? "approved" : ""}`}>{detail.reversalOutcome || detail.businessOutcome}</div>
+    {detail.transactionType === "REVERSAL" && <p>Đây là kết quả nhận/xử lý bản tin Reversal; không xác nhận đã hoàn tiền. Giao dịch gốc giữ kết quả riêng.</p>}
+    <p>{detail.reversalOutcome === "ACKNOWLEDGED" ? "Bản tin Reversal được xác nhận."
+      : detail.reversalOutcome === "REJECTED" ? "Bản tin Reversal bị từ chối."
+      : detail.businessOutcome === "APPROVED" ? "Giao dịch được chấp nhận."
       : detail.businessOutcome === "DECLINED" ? "Giao dịch bị từ chối."
       : detail.deliveryStatus === "FAILED_NOT_SENT" ? "Không gửi được — chưa gửi tới hệ thống đích."
       : detail.deliveryStatus === "TIMED_OUT" ? "Hết thời gian chờ — chưa xác định kết quả."
@@ -13,6 +17,7 @@ export default function ExecutionDetail({ detail, refresh }) {
       : "ACQ đã tiếp nhận và đang xử lý; chưa có kết quả nghiệp vụ."}</p>
     <dl>
       <dt>Execution ID</dt><dd>{detail.executionId}</dd>
+      <dt>Nghiệp vụ</dt><dd>{{ RETAIL: "Retail", CASH: "Cash / ATM", BALANCE_INQUIRY: "Balance", REVERSAL: "Reversal" }[detail.transactionType] || detail.transactionType}</dd>
       <dt>Trạng thái gửi</dt><dd>{detail.deliveryStatus}</dd>
       <dt>Số tiền</dt><dd>{formatMoney(detail.requestSnapshot?.amount?.minor)}</dd>
       <dt>Mã phản hồi</dt><dd>{detail.responseCode || "—"}</dd>
@@ -29,6 +34,14 @@ export default function ExecutionDetail({ detail, refresh }) {
         <dt>Xử lý PIN</dt><dd>{detail.requestSnapshot.source.pinMode}</dd>
       </>}
     </dl>
+    {detail.transactionType === "BALANCE_INQUIRY" && <section><h3>Số dư từ phản hồi mock</h3>
+      {(detail.balanceObservations || []).map((balance) => <p key={balance.balanceType}>{balance.balanceType === "AVAILABLE" ? "Khả dụng" : "Sổ cái"}: {formatMoney(balance.amountMinor, balance.currency)} · {formatDate(balance.observedAt)}</p>)}
+      {detail.balanceDataStatus !== "VALID" && <p>{["ACCEPTED", "SENDING", "WAITING_RESPONSE"].includes(detail.deliveryStatus) ? "Đang chờ phản hồi số dư."
+        : detail.balanceDataStatus === "OVERFLOW" ? "Số dư vượt giới hạn hiển thị." : "Không đọc được số dư."}</p>}
+    </section>}
+    {[["Giao dịch gốc", detail.originalExecutionId], ["Reversal liên quan", detail.reversalExecutionId]].filter(([, id]) => id).map(([label, id]) =>
+      <p key={label}>{label}: {onSelect ? <button className="secondary" onClick={() => onSelect(id)}>{id}</button> : id}</p>)}
+    <ExecutionActions key={detail.executionId} detail={detail} onCashOutcome={onCashOutcome} onReversal={onReversal} busy={busy} canReverse={canReverse} />
     <h3>Timeline</h3><ol>{(detail.timeline || []).map((event, index) =>
       <li key={index}>{event.eventType}<small>{formatDate(event.occurredAt)}</small></li>)}</ol>
     {refresh && <button className="secondary" onClick={refresh}>Đọc lại trạng thái</button>}

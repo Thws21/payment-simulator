@@ -13,13 +13,14 @@ const reply = (data, status = 200) => ({ ok: status < 400, status, json: async (
 
 beforeEach(() => {
   localStorage.clear();
-  server = { executions: [], creates: [], prepares: [], mode: "approved", resolveStatus: 404, role: "TESTER" };
+  server = { executions: [], creates: [], prepares: [], reversals: [], cashWrites: [], mode: "approved", resolveStatus: 404, role: "TESTER" };
   vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
     const input = options.body ? JSON.parse(options.body) : null;
     if (url.endsWith("/auth/login")) return reply({ accessToken: "test-only", user: { id: "tester-id", username: "tester", role: server.role } });
     if (url.includes("/master-data/profiles")) return reply([{ id: "profile", displayName: "Nguồn thử", maskedIdentifier: "****1111" }]);
     if (url.includes("/master-data/terminals")) return reply([{ id: "terminal", name: "POS thử", merchantName: "Cửa hàng thử" }]);
     if (url.includes("/master-data/card-options")) return reply({
+      scenarioControl: server.iso ? "SIMULATOR_GO" : "REQUEST",
       captureModes: [
         { code: "MANUAL_PAN", label: "Nhập số thẻ bằng tay", allowed: !server.napas, reason: server.napas ? "Profile NAPAS Retail v1 chỉ hỗ trợ thẻ từ fixture" : "" },
         { code: "MAGSTRIPE_FIXTURE", label: "Mô phỏng quẹt thẻ từ", allowed: true },
@@ -41,14 +42,37 @@ beforeEach(() => {
     if (url.endsWith("/executions/resolve")) return reply({
       errorCode: server.resolveStatus === 410 ? "SUBMISSION_CLOSED" : "SUBMISSION_NOT_FOUND_YET", message: "Kết quả tra cứu",
     }, server.resolveStatus);
+    if (url.endsWith("/cash-outcome")) {
+      server.cashWrites.push(input);
+      const execution = server.executions.find((item) => url.includes(item.executionId));
+      execution.cashOutcome = input.cashOutcome;
+      execution.actions.recordCashOutcome.allowed = false;
+      execution.actions.requestReversal.allowed = input.cashOutcome === "NOT_DISPENSED";
+      return reply({ ...execution });
+    }
+    if (url.endsWith("/reversals")) {
+      server.reversals.push({ key: options.headers["Idempotency-Key"], body: input });
+      const original = server.executions.find((item) => url.includes(item.executionId));
+      const execution = { executionId: "reversal-1", transactionType: "REVERSAL", originalExecutionId: original.executionId,
+        deliveryStatus: "RESPONSE_RECEIVED", businessOutcome: null, reversalOutcome: "ACKNOWLEDGED", requestSnapshot: original.requestSnapshot, timeline: [] };
+      server.executions.push(execution); original.reversalExecutionId = execution.executionId;
+      return reply(execution, 202);
+    }
     if (url.endsWith("/executions") && options.method === "POST") {
       server.creates.push({ key: options.headers["Idempotency-Key"], body: input });
       const execution = {
+        transactionType: input.transactionType,
         executionId: `tx-${server.creates.length}`, deliveryStatus: server.mode === "waiting" ? "WAITING_RESPONSE" : "RESPONSE_RECEIVED",
         businessOutcome: server.mode === "waiting" ? "UNKNOWN" : "APPROVED", reviewStatus: "NONE", responseCode: "00",
-        requestSnapshot: { amount: { minor: input.amountMinor }, configuration: { connector: "MOCK_JSON" } }, timeline: [],
+        requestSnapshot: { amount: { minor: input.amountMinor }, configuration: { connector: server.iso ? "ACQ_ISO8583_LAB_V1" : "MOCK_JSON" } }, timeline: [],
+        ...(input.transactionType === "CASH" ? { cashOutcome: "NOT_ATTEMPTED", actions: {
+          recordCashOutcome: { allowed: true }, requestReversal: { allowed: false, reason: "Cần ghi nhận không trả tiền" } } } : {}),
+        ...(input.transactionType === "BALANCE_INQUIRY" ? { balanceDataStatus: input.mockScenario === "MALFORMED_BALANCE" ? "INVALID" : "VALID",
+          balanceObservations: input.mockScenario === "MALFORMED_BALANCE" ? [] : [{ balanceType: "AVAILABLE", currency: "VND", amountMinor: "2500000", observedAt: new Date().toISOString() }] } : {}),
       };
-      server.executions.push(execution); return reply(execution, 202);
+      server.executions.push(execution);
+      if (server.loseCreateResponse) return reply({ message: "Gateway không nhận được phản hồi" }, 504);
+      return reply(execution, 202);
     }
     if (url.includes("/executions?")) return reply({ content: server.executions, totalPages: 1, totalElements: server.executions.length });
     const id = url.split("/").at(-1);
@@ -72,6 +96,68 @@ async function send(user, button = "Xem lại và xác nhận →") {
   await user.click(screen.getByRole("button", { name: "Xác nhận gửi", exact: true }));
 }
 describe("Luồng một app với các module route", () => {
+  it("Cash TCP chuẩn bị fixture theo nghiệp vụ và không gửi mockScenario kể cả Reversal", async () => {
+    server.iso=true;
+    const user=await open("/pos/cash");
+    const prepare=await screen.findByRole("button",{name:"Xem lại yêu cầu"});
+    await waitFor(()=>expect(prepare.disabled).toBe(false));
+    expect(screen.queryByLabelText("Kịch bản mock")).toBeNull();
+    await user.click(prepare);await user.click(await screen.findByRole("button",{name:"Xác nhận gửi",exact:true}));
+    await user.click(await screen.findByRole("button",{name:"Không trả tiền",exact:true}));
+    await user.click(screen.getByRole("button",{name:"Xác nhận thao tác",exact:true}));
+    await waitFor(()=>expect(screen.getByRole("button",{name:"Yêu cầu Reversal"}).disabled).toBe(false));
+    await user.click(screen.getByRole("button",{name:"Yêu cầu Reversal"}));
+    expect(screen.queryByLabelText("Kịch bản Reversal")).toBeNull();
+    await user.click(screen.getByRole("button",{name:"Xác nhận thao tác",exact:true}));
+    await waitFor(()=>expect(server.reversals).toHaveLength(1));
+    expect(server.prepares[0].transactionType).toBe("CASH");expect(server.prepares[0].captureMode).toBe("MAGSTRIPE_FIXTURE");
+    expect(server.creates[0].body.cardInputId).toBe("card-1");expect(server.creates[0].body).not.toHaveProperty("mockScenario");
+    expect(server.reversals[0].body).not.toHaveProperty("mockScenario");
+  });
+  it("Balance TCP không gửi số tiền và dùng nguồn thẻ BALANCE_INQUIRY", async () => {
+    server.iso=true;const user=await open("/mobile/balance");
+    const prepare=await screen.findByRole("button",{name:"Xem lại yêu cầu"});await waitFor(()=>expect(prepare.disabled).toBe(false));
+    await user.click(prepare);await user.click(await screen.findByRole("button",{name:"Xác nhận gửi",exact:true}));
+    await waitFor(()=>expect(server.creates).toHaveLength(1));
+    expect(server.prepares[0].transactionType).toBe("BALANCE_INQUIRY");
+    expect(server.creates[0].body).not.toHaveProperty("amountMinor");expect(server.creates[0].body).not.toHaveProperty("mockScenario");
+  });
+  it("Cash phải xác nhận kết quả thiết bị trước khi cho Reversal; ACK giữ liên kết gốc", async () => {
+    const user = await open("/pos/cash");
+    const prepare = await screen.findByRole("button", { name: "Xem lại yêu cầu" });
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);
+    expect(server.creates).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Xác nhận gửi", exact: true }));
+    const notDispensed = await screen.findByRole("button", { name: "Không trả tiền", exact: true });
+    expect(server.cashWrites).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "Yêu cầu Reversal" }).disabled).toBe(true);
+    await user.click(notDispensed);
+    expect(server.cashWrites).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Xác nhận thao tác", exact: true }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Yêu cầu Reversal" }).disabled).toBe(false));
+    await user.click(screen.getByRole("button", { name: "Yêu cầu Reversal" }));
+    expect(server.reversals).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Xác nhận thao tác", exact: true }));
+    await screen.findByText("Bản tin Reversal được xác nhận.", { exact: true });
+    expect(server.reversals[0].body.reversalReason).toBe("CASH_NOT_DISPENSED");
+    expect(server.executions[0].businessOutcome).toBe("APPROVED");
+    expect(server.executions[0].cashOutcome).toBe("NOT_DISPENSED");
+    expect(JSON.parse(localStorage.getItem(storageKey)).body.originalExecutionId).toBe("tx-1");
+  });
+  it("Balance không nhập số tiền; dữ liệu hỏng không hiển thị như số dư 0", async () => {
+    const user = await open("/mobile/balance");
+    expect(screen.queryByLabelText(/Số tiền \(VND\)/)).toBeNull();
+    const scenario = await screen.findByLabelText("Kịch bản mock");
+    await user.selectOptions(scenario, "MALFORMED_BALANCE");
+    const prepare = screen.getByRole("button", { name: "Xem lại yêu cầu" });
+    await waitFor(() => expect(prepare.disabled).toBe(false));
+    await user.click(prepare);await user.click(screen.getByRole("button", { name: "Xác nhận gửi", exact: true }));
+    await screen.findByText("Không đọc được số dư.");
+    expect(server.creates[0].body.amountMinor).toBeUndefined();
+    expect(server.creates[0].body.transactionType).toBe("BALANCE_INQUIRY");
+    expect(screen.queryByText(/Khả dụng:/)).toBeNull();
+  });
   it("chặn số tiền ngoài phạm vi trước khi chuẩn bị thẻ và hiển thị terminal khi xác nhận", async () => {
     const user = await open();
     const amount = await screen.findByLabelText(/Số tiền \(VND\)/);
@@ -119,6 +205,21 @@ describe("Luồng một app với các module route", () => {
     await send(user);
     await waitFor(() => expect(server.creates).toHaveLength(1));
     expect(server.creates[0].key).not.toBe("old-key");
+  });
+  it("mất phản hồi của giao dịch mới không hiển thị kết quả APPROVED của lần trước", async () => {
+    const user = await open();
+    await send(user);
+    await screen.findByText("tx-1");
+    await screen.findByRole("button", { name: "Bắt đầu giao dịch mới" });
+    server.loseCreateResponse = true;
+    await send(user, "Tạo giao dịch mới →");
+    await screen.findByText("Gateway không nhận được phản hồi");
+    expect(screen.queryByText("tx-1")).toBeNull();
+    expect(screen.queryByText("Giao dịch được chấp nhận.")).toBeNull();
+    const pending = JSON.parse(localStorage.getItem(storageKey));
+    expect(pending.key).toBe(server.creates[1].key);
+    expect(pending.executionId).toBeNull();
+    expect(screen.getByRole("button", { name: "Xem lại và xác nhận →" }).disabled).toBe(true);
   });
   it("410 đã khép khóa tự giải phóng pending cũ", async () => {
     server.resolveStatus = 410;

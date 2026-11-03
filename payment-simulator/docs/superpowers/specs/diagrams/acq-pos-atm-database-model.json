@@ -1,0 +1,968 @@
+{
+  "tables": {
+    "merchants": {
+      "x": 80,
+      "y": 200,
+      "c": 0,
+      "r": 0,
+      "group": "catalog",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "",
+          "mid",
+          "varchar(15)"
+        ],
+        [
+          "",
+          "name",
+          "text"
+        ],
+        [
+          "",
+          "mcc",
+          "char(4)"
+        ],
+        [
+          "",
+          "active",
+          "boolean"
+        ],
+        [
+          "",
+          "environment",
+          "text"
+        ]
+      ],
+      "note": "UQ(environment, mid)"
+    },
+    "terminals": {
+      "x": 780,
+      "y": 200,
+      "c": 1,
+      "r": 0,
+      "group": "catalog",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "UQ",
+          "tid",
+          "varchar(8)"
+        ],
+        [
+          "FK",
+          "merchant_id",
+          "uuid NULL"
+        ],
+        [
+          "",
+          "channel",
+          "text (enum)"
+        ],
+        [
+          "",
+          "capabilities",
+          "jsonb"
+        ],
+        [
+          "",
+          "acceptor_config",
+          "jsonb"
+        ],
+        [
+          "",
+          "active",
+          "boolean"
+        ],
+        [
+          "",
+          "environment",
+          "text"
+        ]
+      ],
+      "note": "ATM có thể không gắn merchant"
+    },
+    "test_card_refs": {
+      "x": 1480,
+      "y": 200,
+      "c": 2,
+      "r": 0,
+      "group": "catalog",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "",
+          "alias",
+          "text"
+        ],
+        [
+          "",
+          "pan_masked",
+          "text"
+        ],
+        [
+          "",
+          "bin_metadata",
+          "jsonb"
+        ],
+        [
+          "",
+          "provider_ref",
+          "text"
+        ],
+        [
+          "",
+          "fixture_ref",
+          "text"
+        ],
+        [
+          "",
+          "environment",
+          "text"
+        ]
+      ],
+      "note": "Không lưu full track hoặc PIN"
+    },
+    "connection_configs": {
+      "x": 2180,
+      "y": 200,
+      "c": 3,
+      "r": 0,
+      "group": "config",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "UQ",
+          "config_code",
+          "text"
+        ],
+        [
+          "",
+          "logical_peer",
+          "text"
+        ],
+        [
+          "",
+          "tcp_role",
+          "text (enum)"
+        ],
+        [
+          "",
+          "endpoint",
+          "jsonb"
+        ],
+        [
+          "",
+          "profile_ref",
+          "text"
+        ],
+        [
+          "",
+          "framing",
+          "jsonb"
+        ],
+        [
+          "",
+          "timeouts",
+          "jsonb"
+        ],
+        [
+          "",
+          "security_refs",
+          "jsonb"
+        ],
+        [
+          "",
+          "environment",
+          "text"
+        ]
+      ],
+      "note": "Bất biến; chỉ giữ tham chiếu bảo mật"
+    },
+    "actors": {
+      "x": 2880,
+      "y": 200,
+      "c": 4,
+      "r": 0,
+      "group": "catalog",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "",
+          "role",
+          "text"
+        ],
+        [
+          "",
+          "display_name",
+          "text"
+        ],
+        [
+          "",
+          "active",
+          "boolean"
+        ]
+      ],
+      "note": "Bao gồm actor hệ thống khi cần"
+    },
+    "balance_observations": {
+      "x": 80,
+      "y": 1060,
+      "c": 0,
+      "r": 1,
+      "group": "result",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "execution_id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "message_id",
+          "uuid"
+        ],
+        [
+          "",
+          "balance_type",
+          "text (enum)"
+        ],
+        [
+          "",
+          "sign",
+          "text (enum)"
+        ],
+        [
+          "",
+          "currency",
+          "char(3)"
+        ],
+        [
+          "",
+          "amount_minor",
+          "numeric NULL"
+        ],
+        [
+          "",
+          "quality",
+          "text"
+        ],
+        [
+          "",
+          "observed_at",
+          "timestamptz"
+        ]
+      ],
+      "note": "Observation từ response; không là sổ cái"
+    },
+    "messages": {
+      "x": 780,
+      "y": 1060,
+      "c": 1,
+      "r": 1,
+      "group": "trace",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "execution_id",
+          "uuid NULL"
+        ],
+        [
+          "",
+          "direction",
+          "text (enum)"
+        ],
+        [
+          "",
+          "logical_peer",
+          "text"
+        ],
+        [
+          "",
+          "mti",
+          "char(4)"
+        ],
+        [
+          "",
+          "response_code",
+          "text NULL"
+        ],
+        [
+          "",
+          "filtered_de",
+          "jsonb"
+        ],
+        [
+          "",
+          "fingerprint",
+          "text"
+        ],
+        [
+          "",
+          "received_at",
+          "timestamptz NULL"
+        ],
+        [
+          "",
+          "recorded_at",
+          "timestamptz"
+        ]
+      ],
+      "note": "Append only; gồm unmatched/network"
+    },
+    "executions": {
+      "x": 1480,
+      "y": 1060,
+      "c": 2,
+      "r": 1,
+      "group": "core",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "actor_id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "terminal_id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "card_ref_id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "config_id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "original_execution_id",
+          "uuid NULL"
+        ],
+        [
+          "",
+          "type",
+          "text"
+        ],
+        [
+          "",
+          "channel",
+          "text (enum)"
+        ],
+        [
+          "",
+          "amount_minor",
+          "numeric NULL"
+        ],
+        [
+          "",
+          "currency",
+          "char(3)"
+        ],
+        [
+          "",
+          "delivery_status",
+          "text"
+        ],
+        [
+          "",
+          "business_outcome",
+          "text"
+        ],
+        [
+          "",
+          "cash_status",
+          "text NULL"
+        ],
+        [
+          "",
+          "reversal_outcome",
+          "text NULL"
+        ],
+        [
+          "",
+          "accepted_at",
+          "timestamptz"
+        ],
+        [
+          "",
+          "deadline",
+          "timestamptz"
+        ],
+        [
+          "",
+          "timed_out_at",
+          "timestamptz NULL"
+        ],
+        [
+          "",
+          "received_at",
+          "timestamptz NULL"
+        ],
+        [
+          "",
+          "config_snapshot",
+          "jsonb"
+        ]
+      ],
+      "note": "Amount NULL: Balance/Mini; snapshot bất biến"
+    },
+    "submissions": {
+      "x": 2180,
+      "y": 1060,
+      "c": 3,
+      "r": 1,
+      "group": "core",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "actor_id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "execution_id",
+          "uuid"
+        ],
+        [
+          "",
+          "request_key",
+          "text"
+        ],
+        [
+          "",
+          "payload_hash",
+          "text"
+        ],
+        [
+          "",
+          "created_at",
+          "timestamptz"
+        ]
+      ],
+      "note": "UQ(actor_id, request_key); cùng key/body → cùng execution"
+    },
+    "audit_events": {
+      "x": 2880,
+      "y": 1060,
+      "c": 4,
+      "r": 1,
+      "group": "trace",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "actor_id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "execution_id",
+          "uuid NULL"
+        ],
+        [
+          "FK",
+          "config_id",
+          "uuid NULL"
+        ],
+        [
+          "",
+          "action",
+          "text"
+        ],
+        [
+          "",
+          "before_filtered",
+          "jsonb NULL"
+        ],
+        [
+          "",
+          "after_filtered",
+          "jsonb NULL"
+        ],
+        [
+          "",
+          "created_at",
+          "timestamptz"
+        ]
+      ],
+      "note": "Audit config, Cash, review và reversal"
+    },
+    "statement_items": {
+      "x": 80,
+      "y": 1920,
+      "c": 0,
+      "r": 2,
+      "group": "result",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "execution_id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "message_id",
+          "uuid"
+        ],
+        [
+          "",
+          "sequence_no",
+          "smallint"
+        ],
+        [
+          "",
+          "transaction_date",
+          "date"
+        ],
+        [
+          "",
+          "description_code",
+          "text"
+        ],
+        [
+          "",
+          "credit_debit",
+          "text (enum)"
+        ],
+        [
+          "",
+          "amount_minor",
+          "numeric NULL"
+        ],
+        [
+          "",
+          "balance_minor",
+          "numeric NULL"
+        ],
+        [
+          "",
+          "overflow",
+          "boolean"
+        ],
+        [
+          "",
+          "quality",
+          "text"
+        ]
+      ],
+      "note": "UQ(execution_id, sequence_no); tối đa 10 mục hợp lệ"
+    },
+    "correlations": {
+      "x": 780,
+      "y": 1920,
+      "c": 1,
+      "r": 2,
+      "group": "trace",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "execution_id",
+          "uuid"
+        ],
+        [
+          "",
+          "logical_peer",
+          "text"
+        ],
+        [
+          "",
+          "expected_mti",
+          "char(4)"
+        ],
+        [
+          "",
+          "de7",
+          "char(10)"
+        ],
+        [
+          "",
+          "de11",
+          "char(6)"
+        ],
+        [
+          "",
+          "de32",
+          "varchar(11)"
+        ],
+        [
+          "",
+          "de37",
+          "varchar(12)"
+        ],
+        [
+          "",
+          "de41",
+          "varchar(8)"
+        ],
+        [
+          "",
+          "echo_digest",
+          "bytea"
+        ],
+        [
+          "",
+          "profile_ref",
+          "text"
+        ],
+        [
+          "",
+          "deadline",
+          "timestamptz"
+        ],
+        [
+          "",
+          "active",
+          "boolean"
+        ]
+      ],
+      "note": "Index composite; chống trùng khóa active"
+    },
+    "send_attempts": {
+      "x": 1480,
+      "y": 1920,
+      "c": 2,
+      "r": 2,
+      "group": "trace",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "execution_id",
+          "uuid"
+        ],
+        [
+          "",
+          "intent_at",
+          "timestamptz"
+        ],
+        [
+          "",
+          "write_started_at",
+          "timestamptz NULL"
+        ],
+        [
+          "",
+          "write_ended_at",
+          "timestamptz NULL"
+        ],
+        [
+          "",
+          "certainty",
+          "text"
+        ],
+        [
+          "",
+          "connection_generation",
+          "text"
+        ],
+        [
+          "",
+          "claim_owner",
+          "text NULL"
+        ],
+        [
+          "",
+          "claim_expires_at",
+          "timestamptz NULL"
+        ]
+      ],
+      "note": "Claim nguyên tử; không tự replay gốc"
+    },
+    "reversal_links": {
+      "x": 2180,
+      "y": 1920,
+      "c": 3,
+      "r": 2,
+      "group": "core",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "original_execution_id",
+          "uuid"
+        ],
+        [
+          "FK UQ",
+          "reversal_execution_id",
+          "uuid"
+        ],
+        [
+          "",
+          "reason",
+          "text"
+        ],
+        [
+          "",
+          "trigger",
+          "text"
+        ],
+        [
+          "",
+          "policy_ref",
+          "text"
+        ],
+        [
+          "",
+          "obligation_key",
+          "text"
+        ],
+        [
+          "",
+          "status",
+          "text"
+        ],
+        [
+          "",
+          "created_at",
+          "timestamptz"
+        ]
+      ],
+      "note": "UQ(original_execution_id, obligation_key) theo policy"
+    },
+    "events": {
+      "x": 2880,
+      "y": 1920,
+      "c": 4,
+      "r": 2,
+      "group": "trace",
+      "rows": [
+        [
+          "PK",
+          "id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "execution_id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "actor_id",
+          "uuid"
+        ],
+        [
+          "FK",
+          "evidence_message_id",
+          "uuid NULL"
+        ],
+        [
+          "",
+          "event_type",
+          "text"
+        ],
+        [
+          "",
+          "payload_filtered",
+          "jsonb"
+        ],
+        [
+          "",
+          "created_at",
+          "timestamptz"
+        ]
+      ],
+      "note": "Append only; event và evidence đã lọc"
+    }
+  },
+  "relationships": [
+    [
+      "merchants",
+      "terminals",
+      "merchant_id",
+      true
+    ],
+    [
+      "terminals",
+      "executions",
+      "terminal_id",
+      false
+    ],
+    [
+      "test_card_refs",
+      "executions",
+      "card_ref_id",
+      false
+    ],
+    [
+      "connection_configs",
+      "executions",
+      "config_id",
+      false
+    ],
+    [
+      "actors",
+      "executions",
+      "actor_id",
+      false
+    ],
+    [
+      "actors",
+      "submissions",
+      "actor_id",
+      false
+    ],
+    [
+      "executions",
+      "submissions",
+      "execution_id",
+      false
+    ],
+    [
+      "actors",
+      "audit_events",
+      "actor_id",
+      false
+    ],
+    [
+      "connection_configs",
+      "audit_events",
+      "config_id",
+      true
+    ],
+    [
+      "executions",
+      "audit_events",
+      "execution_id",
+      true
+    ],
+    [
+      "executions",
+      "messages",
+      "execution_id",
+      true
+    ],
+    [
+      "executions",
+      "balance_observations",
+      "execution_id",
+      false
+    ],
+    [
+      "messages",
+      "balance_observations",
+      "message_id",
+      false
+    ],
+    [
+      "executions",
+      "statement_items",
+      "execution_id",
+      false
+    ],
+    [
+      "messages",
+      "statement_items",
+      "message_id",
+      false
+    ],
+    [
+      "executions",
+      "correlations",
+      "execution_id",
+      false
+    ],
+    [
+      "executions",
+      "send_attempts",
+      "execution_id",
+      false
+    ],
+    [
+      "executions",
+      "reversal_links",
+      "original_execution_id",
+      false
+    ],
+    [
+      "executions",
+      "reversal_links",
+      "reversal_execution_id",
+      false
+    ],
+    [
+      "executions",
+      "events",
+      "execution_id",
+      false
+    ],
+    [
+      "actors",
+      "events",
+      "actor_id",
+      false
+    ],
+    [
+      "messages",
+      "events",
+      "evidence_message_id",
+      true
+    ]
+  ]
+}

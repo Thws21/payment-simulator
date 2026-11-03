@@ -8,8 +8,8 @@ info:
     Cung cấp các endpoint phục vụ Mobile App và Web Admin.
 
 
-    Hợp đồng đích MVP. Slice 1 chỉ triển khai các operation có x-implementation-status: implemented-slice1.
-    Retail/MOCK/VND hỗ trợ nguồn legacy MANUAL hoặc cardInputId (PAN tổng hợp nhập tay/thẻ từ, NO_PIN mock). Nghiệp vụ khác trả 422. Không có kết nối WAY4 thật.
+    Hợp đồng MVP. implemented-slice1 là Retail hiện có; implemented-mvp-lab là Cash/Balance/Reversal qua JSON mock hoặc ISO/TCP lab. Các operation planned chưa triển khai.
+    Retail/MOCK/VND hỗ trợ nguồn legacy MANUAL hoặc cardInputId (PAN tổng hợp nhập tay/thẻ từ, NO_PIN mock). Cả bốn nghiệp vụ hỗ trợ ACQ_ISO8583_LAB_V1 qua Go TCP với NO_PIN và không MAC; kịch bản tại Go; không có kết nối WAY4 thật.
     Khi active connector là NAPAS_RETAIL_V1, chỉ cardInputId của thẻ từ fixture NO_PIN được nhận; TID/MID cần đủ 8/15 byte.
   version: 0.1.0
 servers:
@@ -39,6 +39,8 @@ paths:
             type: string
             enum:
               - RETAIL
+              - CASH
+              - BALANCE_INQUIRY
         - name: terminalId
           in: query
           required: true
@@ -97,7 +99,7 @@ paths:
       x-implementation-status: implemented-slice1
       summary: Chuẩn bị nguồn thẻ, chưa gửi giao dịch tài chính
       description: >-
-        Nguồn gắn với user+MOCK+RETAIL+POS, dùng một lần, hết hạn sau 10 phút trước tiếp nhận. Payload mã hóa;
+        Nguồn gắn với user+MOCK+nghiệp vụ+terminal (Retail POS, Cash ATM, Balance POS/ATM), dùng một lần, hết hạn sau 10 phút trước tiếp nhận. Payload mã hóa;
         không trả PAN/track/PIN. Không có Idempotency-Key tài chính ở bước này. Chỉ nhập tay/thẻ từ với NO_PIN
         mock được hỗ trợ; ICC và PIN khác trả 422.
       requestBody:
@@ -414,6 +416,7 @@ paths:
             schema:
               oneOf:
                 - $ref: '#/components/schemas/PreparedExecutionRequest'
+                - $ref: '#/components/schemas/MockBusinessRequest'
                 - type: object
                   additionalProperties: false
                   required:
@@ -432,7 +435,6 @@ paths:
                       type: string
                       enum:
                         - RETAIL
-                        - CASH
                     sourceProfileId:
                       type: string
                       format: uuid
@@ -447,46 +449,6 @@ paths:
                       description: >-
                         Đơn vị nhỏ nhất, tối đa 9223372036854775807. Regex chỉ giới hạn hình thức; backend
                         phải kiểm tra giá trị bigint.
-                    currency:
-                      type: string
-                      default: VND
-                    sourceInputMethod:
-                      type: string
-                      enum:
-                        - MANUAL
-                      default: MANUAL
-                    note:
-                      type: string
-                      maxLength: 500
-                      nullable: true
-                - type: object
-                  additionalProperties: false
-                  required:
-                    - environment
-                    - transactionType
-                    - sourceProfileId
-                    - terminalId
-                  properties:
-                    environment:
-                      type: string
-                      enum:
-                        - MOCK
-                        - WAY4
-                    transactionType:
-                      type: string
-                      enum:
-                        - BALANCE_INQUIRY
-                    sourceProfileId:
-                      type: string
-                      format: uuid
-                    terminalId:
-                      type: string
-                      format: uuid
-                    amountMinor:
-                      type: string
-                      enum:
-                        - null
-                      nullable: true
                     currency:
                       type: string
                       default: VND
@@ -874,10 +836,10 @@ paths:
                   timestamp:
                     type: string
                     format: date-time
-      x-implementation-status: implemented-slice1
+      x-implementation-status: implemented-mvp-lab
       description: >-
         202 tạo mới; 200 trùng khóa và dữ liệu. Hash do server tính trên yêu cầu chuẩn hóa, không chứa cấu
-        hình mặc định. Slice 1 chỉ Retail/MOCK, không tự gửi lại khi kết quả gửi chưa rõ.
+        hình mặc định. Retail có các profile lab; Cả bốn nghiệp vụ hỗ trợ ACQ_ISO8583_LAB_V1 qua TCP; MOCK_JSON được giữ để hồi quy. Không tự gửi lại khi kết quả gửi chưa rõ.
     get:
       tags:
         - Mobile - Executions
@@ -1426,6 +1388,10 @@ paths:
                               format: date-time
                             details:
                               type: object
+                      balanceDataStatus:
+                        type: string
+                        enum: [NOT_AVAILABLE, VALID, INVALID, OVERFLOW]
+                        description: Chất lượng dữ liệu số dư, độc lập với businessOutcome.
                       balanceObservations:
                         type: array
                         items:
@@ -1500,6 +1466,7 @@ paths:
       tags:
         - Mobile - Executions
       summary: Cập nhật kết quả mô phỏng trả tiền Cash
+      description: Chỉ chủ giao dịch thao tác; approved đúng hạn, không review/timeout/Reversal. Lặp cùng kết quả trả lần cũ, khác kết quả trả 409.
       parameters:
         - name: id
           in: path
@@ -1710,7 +1677,7 @@ paths:
                   timestamp:
                     type: string
                     format: date-time
-      x-implementation-status: planned
+      x-implementation-status: implemented-mvp-lab
   /executions/{id}/reversals:
     post:
       tags:
@@ -1730,6 +1697,10 @@ paths:
             type: string
             format: uuid
             example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
+      description: >-
+        Chủ giao dịch tạo một Reversal toàn phần qua MOCK_JSON, trong 24 giờ, gốc approved đúng hạn và không review.
+        Cash cần NOT_DISPENSED. Kế thừa kết nối gốc; timeout không tự đảo/phát lại. ACK không xác nhận hoàn tiền.
+        Cùng user+key trả execution cũ; hai khóa khác nhau cùng gốc trả 409. NAPAS/ISO TCP chưa có PIN/MAC nên bị chặn.
       requestBody:
         required: true
         content:
@@ -1737,14 +1708,15 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required:
-                - reversalReason
+              required: [reversalReason]
               properties:
                 reversalReason:
                   type: string
-                  minLength: 1
-                  maxLength: 500
-                  example: Mô phỏng ATM không xuất tiền sau khi giao dịch được chấp nhận
+                  enum: [USER_REQUEST, CASH_NOT_DISPENSED]
+                mockScenario:
+                  type: string
+                  default: APPROVED
+                  enum: [APPROVED, DECLINED, UNKNOWN, TIMEOUT, LATE]
       responses:
         '200':
           description: Trả lại giao dịch Reversal đã tồn tại trước đó
@@ -2100,7 +2072,7 @@ paths:
                   timestamp:
                     type: string
                     format: date-time
-      x-implementation-status: planned
+      x-implementation-status: implemented-mvp-lab
   /admin/profiles:
     get:
       tags:
@@ -3398,6 +3370,87 @@ components:
                 type: string
                 format: date-time
   schemas:
+    MockBusinessRequest:
+      oneOf:
+        - $ref: '#/components/schemas/MockCashRequest'
+        - $ref: '#/components/schemas/MockBalanceRequest'
+    MockBusinessBase:
+      type: object
+      additionalProperties: false
+      required: [environment, transactionType, terminalId]
+      oneOf:
+        - required: [sourceProfileId]
+          not:
+            required: [cardInputId]
+        - required: [cardInputId]
+          not:
+            anyOf:
+              - required: [sourceProfileId]
+              - required: [mockScenario]
+      properties:
+        environment:
+          type: string
+          enum: [MOCK]
+        transactionType:
+          type: string
+          enum: [CASH, BALANCE_INQUIRY]
+        sourceProfileId:
+          type: string
+          format: uuid
+        cardInputId:
+          type: string
+          format: uuid
+          description: Bắt buộc khi binding ACQ_ISO8583_LAB_V1; chỉ fixture NO_PIN. Không nhận mockScenario.
+        terminalId:
+          type: string
+          format: uuid
+        amountMinor:
+          type: string
+          nullable: true
+        currency:
+          type: string
+          enum: [VND]
+          default: VND
+        sourceInputMethod:
+          type: string
+          enum: [MANUAL]
+        note:
+          type: string
+          nullable: true
+          maxLength: 500
+        mockScenario:
+          type: string
+          default: APPROVED
+          enum: [APPROVED, DECLINED, UNKNOWN, TIMEOUT, LATE, MALFORMED_BALANCE, ZERO_BALANCE, OVERFLOW_BALANCE]
+    MockCashRequest:
+      description: JSON mock hoặc ACQ_ISO8583_LAB_V1; cần ATM active, số tiền nguyên 1..9999999999 VND. Không thực hiện PIN/MAC NAPAS.
+      allOf:
+        - $ref: '#/components/schemas/MockBusinessBase'
+        - type: object
+          required: [amountMinor]
+          properties:
+            transactionType:
+              type: string
+              enum: [CASH]
+            amountMinor:
+              type: string
+              pattern: '^[1-9][0-9]{0,9}$'
+            mockScenario:
+              type: string
+              enum: [APPROVED, DECLINED, UNKNOWN, TIMEOUT, LATE]
+    MockBalanceRequest:
+      description: JSON mock hoặc ACQ_ISO8583_LAB_V1, hỗ trợ POS/ATM; không nhận amountMinor (hoặc null); account mặc định, currency VND.
+      allOf:
+        - $ref: '#/components/schemas/MockBusinessBase'
+        - type: object
+          properties:
+            transactionType:
+              type: string
+              enum: [BALANCE_INQUIRY]
+            amountMinor:
+              type: string
+              nullable: true
+              enum: [null]
     CardInputRequest:
       oneOf:
         - type: object
@@ -3419,6 +3472,8 @@ components:
               type: string
               enum:
                 - RETAIL
+                - CASH
+                - BALANCE_INQUIRY
             terminalId:
               type: string
               format: uuid
@@ -3457,6 +3512,8 @@ components:
               type: string
               enum:
                 - RETAIL
+                - CASH
+                - BALANCE_INQUIRY
             terminalId:
               type: string
               format: uuid
@@ -3507,6 +3564,12 @@ components:
         - profiles
         - notice
       properties:
+        profile:
+          type: string
+          description: Connector đang active cho nghiệp vụ.
+        scenarioControl:
+          type: string
+          enum: [REQUEST, SIMULATOR_GO]
         captureModes:
           type: array
           items:

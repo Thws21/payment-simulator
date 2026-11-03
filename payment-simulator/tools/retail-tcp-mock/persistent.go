@@ -12,7 +12,7 @@ import (
 
 func validScenario(s string) bool {
 	switch s {
-	case "normal", "silent", "late", "wrong-correlation", "duplicate", "conflict", "malformed", "disconnect", "reorder":
+	case "normal", "silent", "late", "wrong-correlation", "duplicate", "conflict", "malformed", "disconnect", "reorder", "balance-zero", "balance-malformed", "balance-overflow", "balance-negative", "balance-missing", "balance-currency":
 		return true
 	}
 	return false
@@ -54,7 +54,12 @@ func servePersistentNapas(conn net.Conn, codec *packager.Codec, code string, del
 		if err != nil {
 			return err
 		}
-		response, err := napasResponse(request, code)
+		var response *message.Message
+		if trace != nil && trace.profile == "acq-iso-lab-v1" {
+			response, err = acqLabResponse(request, code, scenario)
+		} else {
+			response, err = napasResponse(request, code)
+		}
 		if err != nil {
 			return trace.failure("VALIDATE_REQUEST", err)
 		}
@@ -105,7 +110,12 @@ func servePersistentNapas(conn net.Conn, codec *packager.Codec, code string, del
 				if code == "05" {
 					otherCode = "00"
 				}
-				other, err := napasResponse(request, otherCode)
+				var other *message.Message
+				if trace != nil && trace.profile == "acq-iso-lab-v1" {
+					other, err = acqLabResponse(request, otherCode, scenario)
+				} else {
+					other, err = napasResponse(request, otherCode)
+				}
 				if err != nil || write(other) != nil {
 					conn.Close()
 				}

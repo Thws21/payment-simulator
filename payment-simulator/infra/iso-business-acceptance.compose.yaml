@@ -1,0 +1,52 @@
+name: iso-business-acceptance
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: acq_simulator
+      POSTGRES_USER: acq
+      POSTGRES_PASSWORD: AcceptanceDbOnly123!
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U acq -d acq_simulator]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  mock:
+    image: golang:1.27
+    working_dir: /src/tools/retail-tcp-mock
+    volumes:
+      - ../:/src:ro
+      - go-mod:/go/pkg/mod
+      - go-cache:/root/.cache/go-build
+    command: [go, run, ., -addr, '0.0.0.0:12347', -profile, acq-iso-lab-v1, -persistent, -trace, -scenario, '${ISO_SCENARIO:-normal}', -response-code, '${ISO_RESPONSE_CODE:-00}']
+    ports:
+      - '127.0.0.1:12347:12347'
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/acq_simulator
+      DB_USER: acq
+      DB_PASSWORD: AcceptanceDbOnly123!
+      ACQ_JWT_SECRET: acceptance-only-jwt-secret-with-at-least-32-bytes
+      ACQ_BOOTSTRAP_PASSWORD: AcceptanceOnly123!
+    ports:
+      - '127.0.0.1:18082:8080'
+    depends_on:
+      db:
+        condition: service_healthy
+  go-tests:
+    profiles: [verification]
+    image: golang:1.27
+    working_dir: /src/tools/retail-tcp-mock
+    volumes:
+      - ../:/src:ro
+      - go-mod:/go/pkg/mod
+      - go-cache:/root/.cache/go-build
+    command: [go, test, -race, ./...]
+volumes:
+  go-mod:
+  go-cache:

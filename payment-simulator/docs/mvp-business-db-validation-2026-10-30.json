@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 11,
+  "unsafePayouts": 0,
+  "uiCashOriginal": {
+    "cashOutcome": "NOT_DISPENSED",
+    "businessOutcome": "APPROVED"
+  },
+  "uiCashReversal": "ACKNOWLEDGED",
+  "wrongAttemptCount": 0,
+  "balancesOnUnapproved": 0,
+  "newBusinessExecutions": 31,
+  "reversalOriginalMismatch": 0
+}

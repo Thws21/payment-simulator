@@ -1,13 +1,13 @@
 # Đặc tả use case — Công cụ giả lập giao dịch ACQ
 Phiên bản: 0.1 — 07/10/2026
-Trạng thái: Đề xuất đặc tả nghiệp vụ để rà soát; chưa phải hợp đồng giao tiếp ACQ–WAY4.
+Trạng thái: Hợp đồng MVP/lab đã rà soát ngày 30/10/2026 theo [quy tắc bốn nghiệp vụ](mvp-business-rules.md); [Cash/Balance/Reversal đã triển khai qua JSON mock](mvp-mock-business-flows.md). Chưa phải hợp đồng giao tiếp ACQ–WAY4.
 
 ## 1. Phạm vi và cách đọc
 MVP gồm Retail (mua hàng POS), Cash (rút tiền ATM mô phỏng), Balance Inquiry (vấn tin ATM/POS), Reversal toàn phần liên kết giao dịch gốc. Nhập tay, quản lý hồ sơ/terminal, lịch sử, truy vết và chạy từng ca kiểm thử.
 Ngoài MVP: chuyển khoản, NFC, VietQR, batch, reversal một phần, sổ cái, trả tiền ATM một phần, xử lý thẻ thật, import/export đối soát.
 
 - Yêu cầu đã chốt: môi trường mô phỏng; xác nhận trước khi gửi; chống trùng tại backend; timeout không tự coi là từ chối; không tự phát lại giao dịch tài chính.
-- Đề xuất thiết kế: toàn bộ mã trạng thái và quy tắc ứng dụng trong hai tài liệu này.
+- Thiết kế MVP: mã trạng thái và quy tắc ứng dụng dùng cùng [hợp đồng ngày 30/10](mvp-business-rules.md); thiết kế không đồng nghĩa đã có implementation.
 - Chờ xác nhận: quy tắc cụ thể ACQ–WAY4, quyền phát sinh reversal, mã phản hồi, điều kiện/giới hạn reversal, PIN/MAC và ghép phản hồi.
 - Retail = Purchase POS; Cash = Cash Withdrawal ATM là cách hiểu làm việc, cần đối chiếu tên transaction type WAY4.
 - Bản tin NAPAS không mặc định là bản tin ACQ–WAY4.

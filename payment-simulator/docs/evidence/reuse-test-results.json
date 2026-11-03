@@ -1,0 +1,87 @@
+{
+  "frontendTests": 14,
+  "skipped": 0,
+  "tests": 127,
+  "errors": 0,
+  "suites": [
+    {
+      "tests": 3,
+      "name": "vn.acq.simulator.AcqIsoLabTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "tests": 4,
+      "name": "vn.acq.simulator.IsoBusinessIntegrationTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "tests": 3,
+      "name": "vn.acq.simulator.MockBalanceReaderTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "tests": 19,
+      "name": "vn.acq.simulator.MockBusinessIntegrationTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "tests": 58,
+      "name": "vn.acq.simulator.NapasCodecTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "tests": 3,
+      "name": "vn.acq.simulator.NapasTcpConnectorTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "tests": 2,
+      "name": "vn.acq.simulator.PasswordPolicyTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "tests": 4,
+      "name": "vn.acq.simulator.PersistentNapasTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "tests": 24,
+      "name": "vn.acq.simulator.RetailIntegrationTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "tests": 6,
+      "name": "vn.acq.simulator.RetailTcpConnectorTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    },
+    {
+      "tests": 1,
+      "name": "vn.acq.simulator.SharedFixtureMigrationTest",
+      "skipped": 0,
+      "errors": 0,
+      "failures": 0
+    }
+  ],
+  "go": "PASS",
+  "failures": 0
+}

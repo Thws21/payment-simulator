@@ -7,4 +7,5 @@ import java.util.UUID;
 public interface CardInputResolver {
     record Source(UUID profileId, Map<String,Object> snapshot) {}
     Source resolve(UUID user, UUID cardInputId, UUID terminalId);
+    default Source resolve(UUID user,UUID id,UUID terminal,String type){return resolve(user,id,terminal);}
 }

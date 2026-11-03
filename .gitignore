@@ -1,0 +1,11 @@
+# Không đưa thư viện, bản build và cấu hình bí mật vào Git.
+node_modules/
+target/
+dist/
+coverage/
+hs_err_pid*.log
+replay_pid*.log
+.env
+.env.*
+!.env.example
+parser-web/

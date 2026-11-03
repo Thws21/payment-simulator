@@ -32,20 +32,21 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
         } catch(Exception e){throw new IllegalStateException("Không đọc được catalog thẻ thử");}
     }
     private void context(String environment,String type,UUID terminal) {
-        if(!"MOCK".equals(environment)||!"RETAIL".equals(type))
+        if(!"MOCK".equals(environment)||!Set.of("RETAIL","CASH","BALANCE_INQUIRY").contains(type))
             throw new ApiException(422,"CARD_INPUT_SCOPE_UNSUPPORTED","Hiện nguồn thẻ mới chỉ hỗ trợ Retail/MOCK");
         if(terminal==null)throw new ApiException(400,"INVALID_REQUEST","Thiếu Terminal POS");
         if(db.queryForList("""
-            SELECT t.id FROM terminals t JOIN merchants m ON m.id=t.merchant_id AND m.environment=t.environment
-            WHERE t.id=? AND t.environment='MOCK' AND t.terminal_type='POS' AND t.active AND m.active
-            FOR SHARE OF t,m
-            """,terminal).isEmpty())
+            SELECT t.id FROM terminals t LEFT JOIN merchants m ON m.id=t.merchant_id AND m.environment=t.environment
+            WHERE t.id=? AND t.environment='MOCK' AND t.active AND (t.terminal_type='ATM' OR m.active) AND (?<>'CASH' OR t.terminal_type='ATM') AND (?<>'RETAIL' OR t.terminal_type='POS')
+            FOR SHARE OF t
+            """,terminal,type,type).isEmpty())
             throw new ApiException(422,"MASTER_DATA_UNAVAILABLE","Merchant/POS không khả dụng");
     }
     public Map<String,Object> options(String environment,String type,UUID terminal) {
         return tx.execute(s->{
             context(environment,type,terminal);
-            boolean napas=napasBinding();
+            String profile=connector(type);
+            boolean napas=Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(profile);
             List<Map<String,Object>> profiles=new ArrayList<>();
             for(JsonNode card:catalog.path("cards")) {
                 var rows=db.queryForList("""
@@ -59,7 +60,7 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
                 }
             }
             return Map.<String,Object>of("captureModes",List.of(
-                choice("MANUAL_PAN","Nhập số thẻ bằng tay",!napas,napas?"Profile NAPAS Retail v1 chỉ hỗ trợ thẻ từ fixture":""),
+                choice("MANUAL_PAN","Nhập số thẻ bằng tay",!napas,napas?"Profile ISO lab chỉ hỗ trợ thẻ từ fixture":""),
                 choice("MAGSTRIPE_FIXTURE","Mô phỏng quẹt thẻ từ",!profiles.isEmpty(),profiles.isEmpty()?"Chưa có hồ sơ thẻ từ hoạt động":""),
                 choice("ICC_FIXTURE","Mô phỏng cắm thẻ chip",false,"Chưa có EMV fixture đã xác minh")),
                 "pinModes",List.of(choice("NO_PIN","Không nhập PIN (mock)",true,""),
@@ -67,23 +68,21 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
                     choice("OFFLINE_PIN","Offline PIN",false,"Cần bộ xử lý chip và bằng chứng xác minh"),
                     choice("PIN_BYPASS","PIN bypass",false,"Chưa có policy cho phép bypass"),
                     choice("PIN_PAD_INOPERATIVE","PIN pad lỗi",false,"Chưa có policy xử lý lỗi PIN pad")),
-                "profiles",profiles,"notice",napas?"NAPAS Retail v1 lab: thẻ từ fixture, NO_PIN; dữ liệu thẻ được đóng ISO ở backend. Chưa xác minh PIN/MAC.":"Mô phỏng nguồn thẻ với NO_PIN; TCP lab cũ chưa đưa PAN/track vào frame ISO. Không xác minh PIN thật.");
+                "profiles",profiles,"profile",profile,"scenarioControl",napas?"SIMULATOR_GO":"REQUEST","notice",napas?"ISO lab: thẻ từ fixture, NO_PIN, không MAC; kịch bản cấu hình tại Simulator Go.":"Mô phỏng nguồn thẻ với NO_PIN; TCP lab cũ chưa đưa PAN/track vào frame ISO. Không xác minh PIN thật.");
         });
     }
     private Map<String,Object> choice(String code,String label,boolean allowed,String reason) {
         return Map.of("code",code,"label",label,"allowed",allowed,"reason",reason);
     }
-    private boolean napasBinding(){
-        return Boolean.TRUE.equals(db.queryForObject("""
-            SELECT EXISTS(SELECT 1 FROM active_configuration_bindings b JOIN connection_versions c ON c.id=b.connection_version_id
-            WHERE b.environment='MOCK' AND b.transaction_type='RETAIL' AND c.settings->>'connector'='NAPAS_RETAIL_V1')
-            """,Boolean.class));
+    private String connector(String type){
+        var rows=db.queryForList("SELECT c.settings->>'connector' AS connector FROM active_configuration_bindings b JOIN connection_versions c ON c.id=b.connection_version_id WHERE b.environment='MOCK' AND b.transaction_type=?",type);
+        return rows.isEmpty()?"MOCK_JSON":rows.getFirst().get("connector").toString();
     }
     @Override public Card forExecution(UUID executionId){
         var rows=db.queryForList("""
-            SELECT c.* FROM card_inputs c JOIN transaction_executions e ON e.card_input_id=c.id
-            AND e.requested_by=c.requested_by AND e.terminal_id=c.terminal_id
-            WHERE e.id=? AND e.environment='MOCK' AND e.transaction_type='RETAIL'
+            SELECT c.* FROM transaction_executions target JOIN transaction_executions e ON e.id=COALESCE(target.original_execution_id,target.id) JOIN card_inputs c ON e.card_input_id=c.id
+            AND e.requested_by=c.requested_by AND e.terminal_id=c.terminal_id AND e.transaction_type=c.transaction_type
+            WHERE target.id=? AND e.environment='MOCK'
             AND c.capture_mode='MAGSTRIPE_FIXTURE' AND c.pin_mode='NO_PIN'
             """,executionId);
         if(rows.size()!=1)throw new IllegalStateException("WIRE_CARD_UNAVAILABLE");
@@ -126,9 +125,9 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
                 byte[] protectedPayload=cipher.encrypt(json.writeValueAsString(payload),user+":"+id);
                 db.update("""
                     INSERT INTO card_inputs(id,requested_by,environment,transaction_type,terminal_id,source_profile_id,
-                        capture_mode,pin_mode,masked_pan,encrypted_payload,expires_at)
-                    VALUES (?,?,'MOCK','RETAIL',?,?,?,'NO_PIN',?,?,?)
-                    """,id,user,input.terminalId(),profile,input.captureMode(),masked,protectedPayload,java.sql.Timestamp.from(expires));
+                        terminal_type,capture_mode,pin_mode,masked_pan,encrypted_payload,expires_at)
+                    VALUES (?,?,'MOCK',?,?,?,(SELECT terminal_type FROM terminals WHERE id=?),?,'NO_PIN',?,?,?)
+                    """,id,user,input.transactionType(),input.terminalId(),profile,input.terminalId(),input.captureMode(),masked,protectedPayload,java.sql.Timestamp.from(expires));
             } catch(com.fasterxml.jackson.core.JsonProcessingException e){throw new IllegalStateException("Không chuẩn bị được nguồn thẻ");}
             return Map.<String,Object>of("cardInputId",id,"maskedPan",masked,"captureMode",input.captureMode(),
                 "pinMode","NO_PIN","expiresAt",expires);
@@ -147,12 +146,13 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
             if(date.isBefore(YearMonth.now(ZoneOffset.UTC)))throw new IllegalArgumentException();
         }catch(Exception e){throw new ApiException(400,"INVALID_EXPIRY","Ngày hết hạn YYMM không hợp lệ hoặc đã hết hạn");}
     }
-    @Override public Source resolve(UUID user,UUID id,UUID terminal) {
+    @Override public Source resolve(UUID user,UUID id,UUID terminal) {return resolve(user,id,terminal,"RETAIL");}
+    @Override public Source resolve(UUID user,UUID id,UUID terminal,String type) {
         // Được gọi trong transaction tiếp nhận execution; khóa nguồn để hai khóa khác nhau không dùng lại cùng nguồn.
         var rows=db.queryForList("SELECT * FROM card_inputs WHERE id=? AND requested_by=? FOR UPDATE",id,user);
         if(rows.isEmpty())throw new ApiException(404,"CARD_INPUT_NOT_FOUND","Không tìm thấy nguồn thẻ thuộc người dùng");
         var row=rows.getFirst();
-        if(!terminal.equals(row.get("terminal_id")))throw new ApiException(422,"CARD_INPUT_CONTEXT_MISMATCH","Nguồn thẻ không thuộc POS đã chọn");
+        if(!type.equals(row.get("transaction_type"))||!terminal.equals(row.get("terminal_id")))throw new ApiException(422,"CARD_INPUT_CONTEXT_MISMATCH","Nguồn thẻ không thuộc POS đã chọn");
         if(!db.queryForList("SELECT id FROM transaction_executions WHERE card_input_id=?",id).isEmpty())
             throw new ApiException(409,"CARD_INPUT_ALREADY_USED","Nguồn thẻ đã dùng; tra cứu giao dịch trước");
         if(!((java.sql.Timestamp)row.get("expires_at")).toInstant().isAfter(Instant.now()))

@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 12,
+  "executionsChecked": 72,
+  "attemptMismatch": 0,
+  "balanceAmountMismatch": 0,
+  "reversalOriginalMismatch": 0,
+  "de90Mismatch": 0,
+  "balancesOnUnapproved": 0,
+  "duplicateBalanceTypes": 0,
+  "clearPanInSnapshot": 0,
+  "uiExecutions": [
+    {
+      "id": "cf690bfe-6f04-4b3b-a89c-32d78d018911",
+      "type": "CASH",
+      "businessOutcome": "APPROVED",
+      "reversalOutcome": null,
+      "cashOutcome": "NOT_DISPENSED",
+      "correlationKey": "0210|1030083218|000039|999999|630308000039|LABATM01"
+    },
+    {
+      "id": "176b4f51-36b2-478d-96d9-29dce25b25b9",
+      "type": "BALANCE_INQUIRY",
+      "businessOutcome": "APPROVED",
+      "reversalOutcome": null,
+      "cashOutcome": null,
+      "correlationKey": "0210|1030083331|000041|999999|630308000041|LABATM01"
+    },
+    {
+      "id": "bc81e112-c07c-4858-80fc-48b64f513275",
+      "type": "RETAIL",
+      "businessOutcome": "APPROVED",
+      "reversalOutcome": null,
+      "cashOutcome": null,
+      "correlationKey": "0210|1030083459|000042|999999|630308000042|00010001"
+    },
+    {
+      "id": "89c3f617-ed00-475a-ad6c-d6289ea8603a",
+      "type": "REVERSAL",
+      "businessOutcome": null,
+      "reversalOutcome": "ACKNOWLEDGED",
+      "cashOutcome": null,
+      "correlationKey": "0430|1030083247|000040|999999|630308000039|LABATM01"
+    }
+  ],
+  "uiSharedGoConnection": "2",
+  "apiRecords": 68
+}

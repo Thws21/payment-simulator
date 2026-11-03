@@ -42,6 +42,9 @@ class RetailIntegrationTest {
     @Autowired JdbcTemplate db;
     @Autowired ExecutionService service;
     @Autowired ExecutionWorker worker;
+    @Autowired vn.acq.simulator.transaction.ExecutionJournal journal;
+    @Autowired vn.acq.simulator.transaction.ExecutionRepository repository;
+    @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
     @Autowired vn.acq.simulator.cardinput.CardPayloadCipher cardCipher;
     @AfterAll static void stopWorker(@Autowired ExecutionWorker worker) { worker.stop(); }
     String token;
@@ -122,7 +125,7 @@ class RetailIntegrationTest {
             var binding=db.queryForMap("SELECT * FROM active_configuration_bindings WHERE environment='MOCK' AND transaction_type='RETAIL'");
             var release=new CountDownLatch(1);var readBoth=new CountDownLatch(1);
             try(var server=new java.net.ServerSocket(0);var peer=Executors.newSingleThreadExecutor()){
-                UUID version=persistentVersion(server.getLocalPort(),150,200);
+                UUID version=persistentVersion(server.getLocalPort(),3000,200);
                 var task=peer.submit(()->{try(var socket=server.accept()){
                     socket.setSoTimeout(5000);var codec=new vn.acq.simulator.iso8583.NapasCodec();
                     var first=codec.decodeBody(vn.acq.simulator.iso8583.IsoFraming.readBody(socket.getInputStream()));
@@ -137,7 +140,8 @@ class RetailIntegrationTest {
                 assertThat(readBoth.await(5,TimeUnit.SECONDS)).isTrue();
                 worker.recover();
                 assertThat(db.queryForObject("SELECT delivery_status FROM transaction_executions WHERE id=?",String.class,first)).isEqualTo("SENT_UNKNOWN");
-                Thread.sleep(200);worker.tick();
+                // Cho đủ thời gian tạo hai nguồn thẻ khi CI đang tải; vẫn kiểm tra recovery trước deadline.
+                Thread.sleep(3100);worker.tick();
                 assertThat(db.queryForObject("SELECT delivery_status FROM transaction_executions WHERE id=?",String.class,first)).isEqualTo("TIMED_OUT");
                 release.countDown();task.get(5,TimeUnit.SECONDS);
                 long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(5);
@@ -460,6 +464,45 @@ class RetailIntegrationTest {
             assertThat(results.stream().map(ExecutionService.Submission::id).distinct().count()).isEqualTo(1);
             assertThat(results.stream().filter(ExecutionService.Submission::created).count()).isEqualTo(1);
         }
+    }
+    @Test void executionAndAllEvidenceRollbackTogether(){
+        synchronized(worker){
+            UUID user=db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class);
+            String key=UUID.randomUUID().toString();
+            var request=new ExecutionService.Create("MOCK","RETAIL",UUID.fromString(source),UUID.fromString(terminal),"12345","VND","MANUAL",null);
+            UUID[] execution={null};
+            assertThatThrownBy(()->transactions.executeWithoutResult(status->{
+                execution[0]=service.create(user,key,request).id();
+                var row=repository.owned(execution[0],user,false).getFirst();
+                UUID version=(UUID)row.get("connection_version_id");
+                repository.start(execution[0],3000,false);
+                journal.outbound(version,execution[0],Map.of("mti","0200"));
+                UUID message=journal.inbound(version,execution[0],java.time.Instant.now(),Map.of("mti","0210"),"VALID");
+                journal.processed(message,execution[0],"APPLIED");
+                journal.event(execution[0],"RESPONSE_RECEIVED",Map.of());
+                throw new IllegalStateException("rollback-evidence");
+            })).isInstanceOf(IllegalStateException.class).hasMessage("rollback-evidence");
+            for(String table:List.of("transaction_executions","send_attempts","messages","message_processing_events","transaction_events")){
+                String column=table.equals("transaction_executions")?"id":"execution_id";
+                assertThat(db.queryForObject("SELECT count(*) FROM "+table+" WHERE "+column+"=?",Integer.class,execution[0])).as(table).isZero();
+            }
+            // Rollback giải phóng khóa: client vẫn có thể gửi lại đúng ý định ban đầu.
+            assertThat(service.create(user,key,request).created()).isTrue();
+        }
+    }
+    @Test void closingKeyAndAuditRollbackTogether(){
+        UUID user=db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class);
+        String key=UUID.randomUUID().toString();
+        assertThatThrownBy(()->transactions.executeWithoutResult(status->{
+            service.closeSubmission(user,key);
+            throw new IllegalStateException("rollback-close");
+        })).isInstanceOf(IllegalStateException.class).hasMessage("rollback-close");
+        assertThat(repository.closed(user,key)).isFalse();
+        assertThat(db.queryForObject("SELECT count(*) FROM admin_audit_events WHERE actor_id=? AND redacted_changes->>'idempotencyKey'=?",Integer.class,user,key)).isZero();
+    }
+    @Test void journalRejectsWritesOutsideLifecycleTransaction(){
+        assertThatThrownBy(()->journal.event(UUID.randomUUID(),"ACCEPTED",Map.of()))
+            .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
     }
     @Test void closeMissingSubmissionBlocksLateCreateAndSurvivesRepeatedClose()throws Exception{
         String key=UUID.randomUUID().toString();

@@ -26,13 +26,13 @@ func main() {
 	persistent := flag.Bool("persistent", false, "Đọc nhiều request trên cùng socket (NAPAS Retail)")
 	scenario := flag.String("scenario", "normal", "normal, silent, late, wrong-correlation, duplicate, conflict, malformed, disconnect, reorder")
 	flag.Parse()
-	if !validScenario(*scenario) || (*persistent && *profile != "napas-retail-v1") {
+	if !validScenario(*scenario) || (*persistent && *profile != "napas-retail-v1" && *profile != "acq-iso-lab-v1") {
 		log.Fatal("scenario hoặc profile persistent không hợp lệ")
 	}
-	if *code != "00" && *code != "05" && *code != "91" {
+	if *code != "00" && *code != "05" && *code != "91" && *code != "68" {
 		log.Fatal("response-code phải là 00, 05 hoặc 91")
 	}
-	if *profile != "lab" && *profile != "napas-retail-v1" {
+	if *profile != "lab" && *profile != "napas-retail-v1" && *profile != "acq-iso-lab-v1" {
 		log.Fatal("profile không hợp lệ")
 	}
 	codec, err := spec.FromJSON(definition)
@@ -63,7 +63,11 @@ func main() {
 		go func(conn net.Conn, trace *connectionTrace) {
 			defer conn.Close()
 			var err error
-			if *profile == "napas-retail-v1" {
+			if *profile == "napas-retail-v1" || *profile == "acq-iso-lab-v1" {
+				if *profile == "acq-iso-lab-v1" && !*persistent {
+					log.Print("Profile ACQ lab yêu cầu persistent")
+					return
+				}
 				if *persistent {
 					err = servePersistentNapas(conn, codec, *code, *delay, *scenario, trace)
 				} else {

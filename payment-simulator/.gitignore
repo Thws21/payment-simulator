@@ -1,10 +1,14 @@
-# Không đưa thư viện, bản build và cấu hình bí mật vào Git.
 node_modules/
 target/
 dist/
 coverage/
-hs_err_pid*.log
-replay_pid*.log
+*.exe
+# Phiên preview có session key, chỉ giữ tại máy.
+.superpowers/
+.taste-skill/
 .env
 .env.*
 !.env.example
+
+# Log kiểm thử baseline tại máy
+/backend/baseline-*.log

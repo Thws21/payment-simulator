@@ -24,12 +24,22 @@ public class ExecutionController {
                             @RequestBody ExecutionService.Create request){
         UUID user=user(jwt);var result=service.create(user,key,request);
         return ResponseEntity.status(result.created()?202:200)
-            .body(service.response(service.owned(result.id(),user,admin(jwt))));
+            .body(service.response(service.owned(result.id(),user,admin(jwt)),user));
     }
     @PostMapping("/executions/resolve")
     Map<String,Object> resolve(@AuthenticationPrincipal Jwt jwt,@RequestHeader("Idempotency-Key") String key){
         UUID user=user(jwt);
-        return service.response(service.owned(service.resolve(user,key),user,false));
+        return service.response(service.owned(service.resolve(user,key),user,false),user);
+    }
+    public record CashOutcome(String cashOutcome){}
+    @PostMapping("/executions/{id}/cash-outcome")
+    Map<String,Object> cash(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id,@RequestBody CashOutcome request){
+        return service.recordCash(user(jwt),id,request.cashOutcome());
+    }
+    @PostMapping("/executions/{id}/reversals")
+    ResponseEntity<?> reverse(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id,@RequestHeader("Idempotency-Key") String key,@RequestBody ExecutionService.Reversal request){
+        UUID actor=user(jwt);var result=service.reverse(actor,key,id,request);
+        return ResponseEntity.status(result.created()?202:200).body(service.response(service.owned(result.id(),actor,false),actor));
     }
     @PostMapping("/executions/close-submission")
     Map<String,Object> closeSubmission(@AuthenticationPrincipal Jwt jwt,@RequestHeader("Idempotency-Key") String key){

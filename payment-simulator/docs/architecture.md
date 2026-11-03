@@ -62,6 +62,9 @@ backend/
     │   │   │   │   └── RetailTransport.java
     │   │   │   ├── ExecutionService.java
     │   │   │   ├── ExecutionWorker.java
+    │   │   │   ├── ExecutionRepository.java
+    │   │   │   ├── ExecutionJournal.java
+    │   │   │   ├── ExecutionSnapshotBuilder.java
     │   │   │   └── IdempotencyService.java
     │   │   ├── retail/RetailRequestValidator.java
     │   │   ├── profile/TestProfileController.java
@@ -75,12 +78,9 @@ backend/
     │   │   │   ├── EnvironmentValidator.java
     │   │   │   ├── config/{SecurityConfig,SpaController}.java
     │   │   │   └── exception/{ApiException,ApiErrors}.java
-    │   │   ├── merchant/   # dự kiến; mới có package-info
-    │   │   ├── messaging/  # dự kiến; mới có package-info
-    │   │   ├── cash/       # dự kiến; mới có package-info
-    │   │   ├── balance/    # dự kiến; mới có package-info
-    │   │   ├── reversal/   # dự kiến; mới có package-info
-    │   │   └── transfer/   # ngoài MVP; mới có package-info
+    │   │   ├── cash/       # CashRequestValidator cho JSON mock
+    │   │   ├── balance/    # BalanceRequestValidator, MockBalanceReader
+    │   │   ├── reversal/   # ManualMockReversalRules, không tự đổi trạng thái gốc
     │   └── resources/
     │       ├── application.yml
     │       ├── db/migration/
@@ -92,7 +92,19 @@ Giữ package gốc vn.acq.simulator để Spring scan các module con; không t
 Không tạo các class Transaction/Repository rỗng cho đủ cây thư mục.
 Schema transaction_executions hiện có được giữ; chưa đổi tên bảng thành transactions hoặc tạo bảng reversals trùng chức năng.
 ExecutionService giữ phần tiếp nhận/idempotency/đọc, ExecutionWorker giữ cập nhật trạng thái gửi/nhận.
-Đây là bước chuyển tiếp; SQL message log và truy vấn danh mục trong lifecycle sẽ được tách tiếp ở B08.
+Cập nhật 30/10/2026 (B08): `ExecutionRepository` giữ SQL execution, danh mục phục vụ tiếp nhận/gửi và send attempt;
+`ExecutionJournal` giữ message, processing event, timeline và audit append-only;
+`ExecutionSnapshotBuilder` dựng snapshot Retail công khai. `ExecutionService` và `ExecutionWorker`
+không còn JDBC/SQL trực tiếp; vẫn quyết định lifecycle và giữ `TransactionTemplate` quanh toàn bộ thay đổi.
+Journal ghi với propagation MANDATORY trên cùng datasource, không mở transaction độc lập;
+rollback không để lại execution/message/event rời nhau. Giữ API JSON và schema V1–V10.
+
+Cập nhật nghiệp vụ MVP 30/10: V11 thêm cấu hình/template/policy JSON mock; `ExecutionService` tiếp nhận cả Cash/Balance,
+ghi kết quả Cash và tạo Reversal dưới khóa hàng gốc. `ExecutionWorker` dùng chung claim/attempt/timeout/recovery và
+ghi đúng cột businessOutcome/reversalOutcome. Port `ReversalRules` quyết định eligibility; `BalanceResponseReader`
+kiểm tra dữ liệu số dư trước khi lifecycle lưu observations cùng response. Tên `RetailTransport` được giữ tương thích,
+nhánh MOCK_JSON nhận transactionType từ execution; các profile TCP trước V12 chỉ Retail; profile ACQ_ISO8583_LAB_V1 trong V12 mở rộng cả bốn nghiệp vụ.
+Xem [luồng nghiệp vụ và giới hạn](mvp-mock-business-flows.md).
 
 ## 3. Quy tắc phụ thuộc
 
@@ -103,7 +115,7 @@ ExecutionService giữ phần tiếp nhận/idempotency/đọc, ExecutionWorker 
 5. iso8583 không truy cập DB, JWT, HTTP controller hay sửa trạng thái execution.
 6. Các nghiệp vụ không sửa trạng thái của nhau; cập nhật chung phải qua transaction lifecycle.
 7. Bản tin, event và cấu hình phiên bản giữ bất biến theo schema; thay đổi binding chỉ áp dụng giao dịch mới.
-8. Thêm repository dần theo nghiệp vụ thực, không bắt đầu bằng nhiều lớp chỉ chuyển tiếp cùng tham số.
+8. Repository thực hiện SQL có tên theo mục đích; journal nhận dữ liệu đã lọc từ transport, không nhận raw frame. Lifecycle sở hữu transaction và quyết định trạng thái.
 
 POS/Mobile là kênh giao diện. Retail/Cash/Balance/Reversal/Transfer là nghiệp vụ.
 Không đặt toàn bộ Part I trong một NapasPart1PosService; một Part có thể mô tả nhiều nghiệp vụ và vai trò.
@@ -268,3 +280,10 @@ Package `cardinput` cung cấp options/API chuẩn bị nguồn, fixture lookup 
 Lifecycle chỉ gọi port `CardInputResolver`, nhận reference/profile ID và snapshot đã che.
 Không truyền PAN/track vào snapshot, timeline hoặc pending storage. Frontend dùng feature `card-input`
 chung cho POS/Mobile. Xem [luồng và API](card-input-flow.md); codec TCP lab vẫn giữ tập DE cũ.
+
+## Mở rộng ISO/TCP bốn nghiệp vụ — 30/10/2026
+
+`ExecutionTransport` là port chung; `RetailTransport` giữ làm tên tương thích. Adapter router dựng `ACQ_ISO8583_LAB_V1` qua `AcqIsoLabProfile`, dùng chung persistent socket/reader/writer/deadline/reconnect. Correlation hỗ trợ 0210 và 0430, kiểm tra processing code cùng echo; dữ liệu correlation cũ không có cờ lab vẫn qua validator Retail cũ. Balance reader đánh giá DE54 sau kết quả tài chính. Reversal dùng context gốc bền vững và nguồn thẻ mã hóa, không dựng từ trace.
+
+V12 mở rộng card_inputs cho Cash ATM/Balance POS hoặc ATM, thêm ATM fixture có acceptor 15 byte, thêm connection/template/policy lab riêng. UI đọc profile/scenarioControl từ card-options, chuẩn bị fixture theo đúng nghiệp vụ và không gửi mockScenario trong TCP. Các trạng thái và cập nhật vẫn thuộc lifecycle chung. Hướng dẫn và ngoại lệ: [iso-business-lab.md](iso-business-lab.md).
+

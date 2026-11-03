@@ -1,6 +1,6 @@
 # Kế hoạch phát triển ACQ Simulator theo từng bước
 
-Cập nhật: 29/10/2026. Đây là checklist làm việc, không phải xác nhận toàn bộ đặc tả NAPAS đã được đáp ứng.
+Cập nhật: 30/10/2026. Đây là checklist làm việc, không phải xác nhận toàn bộ đặc tả NAPAS đã được đáp ứng.
 
 ## 1. Mục tiêu và cách dùng checklist
 
@@ -39,9 +39,10 @@ ACQ điều phối yêu cầu và xử lý bằng chứng phản hồi; không t
 - [x] MOCK_JSON và bài thử TCP ISO8583_TCP_LAB.
 - [x] Lab TCP có đối chiếu phản hồi, timeout, kết quả chưa xác định; không tự phát lại.
 - [x] Đã chạy API → backend Docker → mock Go và nhận 0210/00 trong lần thử trước.
-- [ ] Nghiệm thu toàn bộ trải nghiệm của người dùng trên máy local sau mọi lần thay đổi UI.
+- [x] Nghiệm thu UI desktop cho Retail hiện tại: xác nhận, hai giao dịch, đổi route, reload/đóng mở tab, phục hồi thiếu ID và khép khóa; chạy lại sau thay đổi UI tiếp theo.
 - [ ] Profile NAPAS đầy đủ, PIN/MAC, kết nối thật WAY4.
-- [ ] Cash, Balance, Reversal, CRUD Admin và test engine.
+- [x] Cash, Balance, Reversal thủ công qua JSON mock: [hướng dẫn và bằng chứng](mvp-mock-business-flows.md).
+- [ ] Profile NAPAS Cash/Balance/Reversal qua TCP, CRUD Admin và test engine.
 
 ## 4. Giai đoạn A — Chốt phạm vi và hợp đồng
 
@@ -51,13 +52,13 @@ ACQ điều phối yêu cầu và xử lý bằng chứng phản hồi; không t
 |---|---|---|---|
 | [x] | A01 | Viết use case và chuyển trạng thái | Có use-cases.md, transaction-states.md; đây là bản thiết kế |
 | [x] | A02 | Thiết kế database và OpenAPI đích | Có database-design.md, migrations, api/openapi.yaml |
-| [ ] | A03 | Rà lại use case theo 4 nghiệp vụ MVP | Chốt actor, điều kiện đầu vào, luồng thành công/lỗi và quyền |
-| [ ] | A04 | Lập bảng truy xuất đặc tả Part I/II | Mỗi MTI/DE3/DE22/DE bắt buộc có tài liệu, mục/trang và ví dụ |
+| [x] | A03 | Rà lại use case theo 4 nghiệp vụ MVP | [Hợp đồng MVP/lab](mvp-business-rules.md): actor/quyền, đầu vào, kết quả, lỗi, eligibility và cổng chặn tích hợp; chưa mở handler mới |
+| [x] | A04 | Lập bảng truy xuất đặc tả Part I/II | [Ma trận Retail/Cash/Balance ATM-POS/Reversal](mvp-business-rules.md): MTI/DE3/DE22/DE bắt buộc, nguồn và trang; giữ rõ điểm nguồn chưa thống nhất và PIN/MAC còn thiếu |
 | [ ] | A05 | Phân tích phạm vi Part III | Chọn loại file nào cần mô phỏng/đối soát; phần nào ngoài MVP phải ghi rõ |
 | [ ] | A06 | Đối chiếu OpenAPI với code | Endpoint implemented/planned chính xác; không coi outline là API đã chạy |
 
 Đã có [mapping Retail/POS Purchase](retail-message-mapping.md), đối chiếu Part I trang 19 và Part II trang 83–86.
-A04 còn mở vì chưa lập bảng tương ứng cho Cash, Balance và Reversal; profile Retail cũng còn các điểm cần xác minh.
+A04 đã bổ sung bảng Cash, Balance ATM/POS và Reversal ATM/POS ngày 30/10. Hoàn thành truy xuất tài liệu không xác nhận profile tích hợp: nguồn DE15/38 của reversal, chú thích DE32, PIN/MAC và tham số WAY4 vẫn là cổng chặn được ghi riêng.
 
 **Chốt trước khi đi tiếp:** không mặc định Balance là 0100, không suy ra DE22 từ tên thiết bị,
 không coi mọi VietQR là Purchase, không chọn 0400/0420 bằng suy đoán.
@@ -74,8 +75,8 @@ không coi mọi VietQR là Purchase, không chọn 0400/0420 bằng suy đoán.
 | [x] | B04 | Tách hợp đồng transport | Lifecycle gọi RetailTransport; router chọn MOCK_JSON/TCP_LAB |
 | [x] | B05 | Một React app, route theo module | /pos/*, /mobile/*, /admin/*; đăng nhập dùng chung, API JSON |
 | [x] | B06 | Dùng chung Retail giữa POS/Mobile | Dữ liệu pending và chống trùng không bị tách thành hai bộ logic |
-| [ ] | B07 | Nghiệm thu UI sau chuyển đổi | Tạo ít nhất hai giao dịch; đổi route khi pending; đóng/mở trang; khóa cũ không mất |
-| [ ] | B08 | Tách persistence còn nằm trong lifecycle | Repository transaction; message log riêng; snapshot builder; giữ transaction DB nhất quán |
+| [x] | B07 | Nghiệm thu UI sau chuyển đổi | [Báo cáo trực tiếp 30/10](retail-ui-validation-2026-10-30.md): hai giao dịch, route/pending thiếu ID, reload/đóng mở, 404/close; đối chiếu DB một attempt/execution |
+| [x] | B08 | Tách persistence còn nằm trong lifecycle | ExecutionRepository, ExecutionJournal, ExecutionSnapshotBuilder; 98 backend tests, gồm rollback execution/evidence và close/audit; journal MANDATORY |
 | [ ] | B09 | Bỏ tài nguyên demo cũ sau nghiệm thu | Chỉ giữ frontend React làm nguồn UI; kiểm tra route refresh và build Java trực tiếp |
 
 **Giới hạn bước refactor:** chưa tạo microservices hoặc nhiều Maven module. ExecutionService và ExecutionWorker
@@ -116,13 +117,14 @@ và không làm mất kết quả khi reload UI/restart backend.
 
 | Checklist | Bước nhỏ | Nội dung cần làm | Tiêu chí hoàn thành |
 |---|---|---|---|
-| [ ] | D01 | Chốt ma trận eligibility | Loại nghiệp vụ, deliveryStatus, businessOutcome, cashOutcome, reviewStatus |
-| [ ] | D02 | API Reversal thủ công | Liên kết execution gốc, reason, quyền, Idempotency-Key, chống hai reversal |
-| [ ] | D03 | Snapshot cấu hình Reversal | Kế thừa kết nối gốc, chọn template/policy tương thích với phiên bản đó |
+| [x] | D01 | Chốt ma trận eligibility | Policy JSON mock V1: gốc approved đúng hạn trong 24 giờ, không review; Cash cần NOT_DISPENSED; timeout chưa đủ điều kiện |
+| [x] | D02 | API Reversal thủ công | POST /executions/{id}/reversals; chủ giao dịch, Idempotency-Key, khóa gốc và UNIQUE chặn hai reversal |
+| [x] | D03 | Snapshot cấu hình Reversal | Giữ connection version gốc, template/policy V11; đổi binding không sửa lần đã tiếp nhận |
 | [ ] | D04 | Bản tin gốc và đối chiếu | Chốt MTI, DE90/các trường liên quan theo profile; có golden vectors |
-| [ ] | D05 | Mock phản hồi Reversal | ACKNOWLEDGED/REJECTED/UNKNOWN tách khỏi kết quả gốc |
-| [ ] | D06 | Cuộc đua response/timeout/reversal | Test phản hồi gốc đến muộn, duplicate, conflict; lịch sử không bị ghi đè |
+| [x] | D05 | Mock phản hồi Reversal | ACKNOWLEDGED/REJECTED/UNKNOWN riêng; kịch bản timeout/late; gốc không bị ghi đè |
+| [x] | D06 | Cuộc đua response/timeout/reversal | Test hai khóa cùng gốc, conflict gốc độc lập với timeout/ACK muộn của reversal; không nhân đôi tác dụng |
 | [ ] | D07 | UI/Admin review | Nút disabled có lý do; quyết định review có evidence và audit |
+| [x] | D07a | UI Reversal thủ công | Xác nhận toàn phần, lý do chặn, liên kết gốc/đảo; audit theo actor. Chưa có quyết định review Admin |
 | [ ] | D08 | Tự động Reversal nếu đã chốt policy | Thiết kế và duyệt điều kiện trước; không tự bật chỉ vì có timeout |
 
 **Nghiệm thu:** biết rõ đang xác nhận việc nhận bản tin đảo hay kết quả xử lý tại ISS; không ghi “đã hoàn tiền”
@@ -134,11 +136,12 @@ nếu chưa có đủ bằng chứng.
 
 | Checklist | Bước nhỏ | Nội dung cần làm | Tiêu chí hoàn thành |
 |---|---|---|---|
-| [ ] | E01 | Use case và terminal capabilities | POS/ATM hỗ trợ vấn tin; amount request theo đặc tả |
-| [ ] | E02 | Validator/handler Balance | Dùng shared lifecycle, không sao chép worker Retail |
+| [x] | E01 | Use case và terminal capabilities | JSON mock hỗ trợ POS/ATM active; API bỏ amount hoặc null, DB giữ NULL |
+| [x] | E02 | Validator/handler Balance | BalanceRequestValidator/BalanceResponseReader dùng shared lifecycle |
 | [ ] | E03 | Mapping request/response | MTI/DE3/DE số dư và mã tiền tệ có nguồn tham chiếu |
-| [ ] | E04 | Mock dữ liệu số dư | Mock ISS cung cấp fixture; ACQ không tự suy luận số dư |
-| [ ] | E05 | UI kết quả và tests | Hiển thị loại số dư/currency đúng phản hồi; denied/timeout/malformed |
+| [x] | E03a | Mapping JSON và dữ liệu số dư | Mock trả additionalAmounts hai block theo định nghĩa; validate currency/sign/overflow; chưa encode profile NAPAS Balance |
+| [x] | E04 | Mock dữ liệu số dư | Mock ISS cung cấp fixture; ACQ lưu observation theo message, không tính số dư |
+| [x] | E05 | UI kết quả và tests | Available/ledger/currency/thời điểm; zero hợp lệ, lỗi zero-fill, denied/timeout/late/malformed/overflow |
 
 ## 9. Giai đoạn F — Cash Withdrawal
 
@@ -146,11 +149,11 @@ nếu chưa có đủ bằng chứng.
 
 | Checklist | Bước nhỏ | Nội dung cần làm | Tiêu chí hoàn thành |
 |---|---|---|---|
-| [ ] | F01 | Use case ATM/Cash | Chỉ terminal ATM active; chính sách nguồn thử và số tiền |
-| [ ] | F02 | Handler/mapping Cash | Chung lifecycle, template và profile riêng |
-| [ ] | F03 | Kết quả mô phỏng trả tiền | FULL_DISPENSED/NOT_DISPENSED; cùng kết quả idempotent, khác kết quả 409 |
-| [ ] | F04 | Liên kết Reversal | Xác định điều kiện đảo sau không trả tiền theo policy đã chốt |
-| [ ] | F05 | UI ATM và tests | Approved chưa đồng nghĩa đã trả tiền; kiểm tra timeout/duplicate/restart |
+| [x] | F01 | Use case ATM/Cash | Chỉ ATM active; JSON mock/VND/nguồn tham chiếu, số tiền nguyên dương có giới hạn |
+| [x] | F02 | Handler/mapping Cash | Shared lifecycle, template/profile JSON riêng ở V11; chưa profile wire NAPAS/PIN |
+| [x] | F03 | Kết quả mô phỏng trả tiền | FULL_DISPENSED/NOT_DISPENSED; khóa hàng gốc, cùng kết quả idempotent, khác kết quả 409 |
+| [x] | F04 | Liên kết Reversal | Policy mock V1 chỉ cho Cash NOT_DISPENSED, thao tác đảo thủ công; không tự đảo |
+| [x] | F05 | UI ATM và tests | Approved chưa trả tiền; chặn trả khi timeout/late/review/reversal; test cạnh tranh và recovery không phát lại |
 
 ## 10. Giai đoạn G — Admin và test engine
 
@@ -203,12 +206,10 @@ Part I/II/III là trọng tâm nghiệp vụ; khi kết nối môi trường đ�
 
 ## 13. Thứ tự làm ngay sau đợt refactor
 
-1. B07: nghiệm thu giao diện mới, đặc biệt tạo hai giao dịch và phục hồi pending chưa có execution.
-2. A03–A04: chốt bảng yêu cầu Retail/Balance/Cash/Reversal theo trang đặc tả.
-3. B08: tách repository/message log trước khi triển khai nghiệp vụ thứ hai.
-4. C03–C06: hoàn thiện profile Retail và bộ lỗi mock.
-5. D01–D07: Reversal thủ công có kiểm soát.
-6. E → F → G, rồi phần file/tích hợp theo phạm vi đã chốt.
+1. B07, A03–A04 và B08 đã có bằng chứng ngày 30/10; xem báo cáo nghiệm thu và hợp đồng nghiệp vụ.
+2. C03b/C05: hoàn thiện profile/fixture và trace theo các điểm còn mở; không suy profile NAPAS mới từ Retail NO_PIN.
+3. D/E/F JSON mock đã có implementation và nghiệm thu. D04/E03 wire, D07 quyết định review Admin và PIN/MAC/tích hợp ngoài còn mở.
+4. G: quản trị danh mục/cấu hình, inspector và test engine. Khi mở profile NAPAS cần PIN/MAC, vectors và policy tích hợp được xác nhận.
 
 ## 14. Mẫu giao việc từng bước cho Codex
 
@@ -232,8 +233,14 @@ Part I/II/III là trọng tâm nghiệp vụ; khi kết nối môi trường đ�
 | 27/10/2026 | Codec NAPAS ASCII v1 / Retail lab | 49 DE có bảng nguồn; Java/Go so 3 golden vectors; 89 backend tests, 8 frontend tests; Docker build đạt, V9 chạy trên DB riêng; HTTP 2 approved, 05 declined, 91 unknown, timeout; replay giữ 1 send/execution; trace/context/log không lộ PAN rõ | NO_PIN lab, chưa provider PIN/MAC/HSM hoặc xác nhận kết nối NAPAS ngoài; C03b/C05/C06 còn phạm vi rộng hơn. B07 chưa nghiệm thu trình duyệt vì công cụ UI không khả dụng |
 | 27/10/2026 | Console trace TCP mock | 11 nhóm Go tests đạt; build `.exe`; kiểm tra executable trace bật/tắt, mỗi chế độ hai request TCP khớp golden response; log RX/TX có bitmap phụ rỗng, che PAN/track/account; test lỗi decode/write và log đồng thời | Không có raw frame hoặc giá trị đã che; TX xác nhận ghi socket, không xác nhận ACQ xử lý; C05 toàn hệ thống và B07 còn mở |
 | 29/10/2026 | POS Retail và TCP lâu dài | 95 backend tests đạt trên PostgreSQL/Testcontainers; 9 React tests; Go race tests; frontend/Docker build đạt. [Báo cáo Java–Go](retail-persistent-validation-2026-10-29.json): 12 kịch bản/14 executions, cùng socket, đảo thứ tự, timeout/muộn, duplicate/conflict, sai correlation, frame hỏng, mất kết nối, 05/91 và restart không phát lại. Kiểm tra đổi binding khi chưa có execution | Một instance ACQ, Retail/VND/thẻ từ/NO_PIN lab; chưa PIN/MAC/sign-on/echo hoặc NAPAS ngoài. B07 chưa nghiệm thu UI trực tiếp vì browser access host không khả dụng; bộ component và API đã đạt |
+| 30/10/2026 | A03/A04/B07/B08 | [Nghiệm thu UI và nền tảng](retail-ui-validation-2026-10-30.md): 98 backend tests, 10 React tests, Docker build; 12 kịch bản ACQ–Go/14 executions; UI trực tiếp và DB xác nhận một attempt/execution. Tách Repository/Journal/SnapshotBuilder, rollback nguyên tử, sửa stale APPROVED. [Quy tắc bốn nghiệp vụ](mvp-business-rules.md) đối chiếu PDF gốc Part I/II/V | MVP lab một instance; nghiệp vụ mới vẫn planned; chưa provider PIN/MAC, profile WAY4 hoặc nghiệm thu mọi trình duyệt/thiết bị |
+| 30/10/2026 | D/E/F — MVP JSON mock | [Luồng và nghiệm thu](mvp-mock-business-flows.md): Cash/Balance/Reversal dùng shared lifecycle; V11; 120 backend tests đạt, 12 React tests, build Docker; báo cáo API 20 ca/25 execution. UI Cash không trả tiền → Reversal ACK và mở lại gốc; Balance hợp lệ/malformed; ownership, concurrency, timeout/late/recovery được kiểm thử | JSON mock một instance; wire NAPAS nghiệp vụ mới, PIN/MAC, WAY4 và màn hình quyết định review Admin còn mở |
+
 
 ## 16. Tài liệu liên quan
+
+- [Nghiệm thu UI, refactor và kiểm thử ngày 30/10](retail-ui-validation-2026-10-30.md): 98 backend, 10 frontend, build Docker và 12 kịch bản ACQ–Go đạt; ảnh UI/đối chiếu DB. Chốt A03/A04/B07/B08 trong phạm vi MVP lab, không xác nhận tích hợp ngoài.
+- [Quy tắc và mapping bốn nghiệp vụ MVP](mvp-business-rules.md).
 
 - [Kiến trúc và cây thư mục](architecture.md)
 - [Use case](use-cases.md)
@@ -244,3 +251,28 @@ Part I/II/III là trọng tâm nghiệp vụ; khi kết nối môi trường đ�
 - [Codec NAPAS và Retail v1: cách bật, quy ước và kiểm thử](napas-codec.md)
 - [POS Retail và TCP lâu dài: chạy, nghiệm thu và giới hạn](retail-persistent.md)
 - [Slice 1 ban đầu — tài liệu lịch sử](slice1-implementation.md)
+
+## Bổ sung ISO/TCP bốn nghiệp vụ (V12, 30/10/2026)
+
+- [x] Profile ACQ_ISO8583_LAB_V1: Retail/Cash/Balance 0200–0210 và Reversal 0420–0430, nguồn fixture NO_PIN/không MAC; ghi rõ ngoại lệ NAPAS.
+- [x] Port ExecutionTransport chung, socket lâu dài, correlation phân biệt MTI/processing code/echo; không phát lại khi timeout/restart.
+- [x] Card input theo user/nghiệp vụ/terminal; Cash ATM, Balance POS/ATM; Reversal giữ nguồn/context gốc và DE90.
+- [x] UI dùng fixture khi TCP và ẩn kịch bản; Simulator Go điều khiển kết quả. Balance tách dữ liệu DE54 khỏi kết quả tài chính.
+- [x] Compose nghiệm thu riêng 18082/12347; migration V12 không tự đổi binding; script chuyển nguyên tử có audit và rollback JSON.
+- [x] 68 ca API/Go thực; 72 execution đối chiếu DB/Go, mọi chỉ số sai lệch bằng 0. Bốn ca UI trên cùng conn=2, mỗi ca một RX/TX.
+- [x] Go race tests và 14 frontend tests; hồi quy Retail cũ 12 kịch bản/14 execution.
+
+Bằng chứng và giới hạn: [nghiệm thu ISO/TCP](iso-business-acceptance-2026-10-30.md), [hướng dẫn lab](iso-business-lab.md). Các kết quả này không xác nhận tương thích host NAPAS/WAY4 bên ngoài; PIN/MAC và nghiệp vụ ngoài profile vẫn cần đặc tả/kiểm chứng riêng.
+
+- [x] Kiểm tra cuối: 127 backend tests không lỗi/bỏ qua; 4 ca smoke trên image cuối; Balance POS trên UI; API hiện tại/lịch sử lọc wire DE54; rollback MOCK_JSON và phục hồi ISO có audit. Tổng hợp: [iso-business-checks-2026-10-30.json](iso-business-checks-2026-10-30.json).
+
+## Thiết kế lại frontend — 02/11/2026
+
+- [x] Áp dụng design-taste-frontend/framed-sheet; giữ route và lifecycle hiện có, tách trình bày Thu ngân/POS theo breakpoint 1024px.
+- [x] 14 frontend tests PASS, production build PASS; 16 lượt chụp fixture ở 4 độ rộng không tràn ngang/Runtime exception. Inspector đăng nhập: 0 fail, 1 cảnh báo khoảng trống có giải thích.
+- [ ] Nghiệm thu đầy đủ UXT 01–28 và tích hợp backend sau thiết kế; chưa xác minh trong phiên này.
+
+Bằng chứng, so sánh ảnh và giới hạn: [frontend art direction](evidence/frontend-art-direction-2026-11-02.md).
+
+## Rà soát tái sử dụng theo đặc tả mới
+Đã dọn output render và package rỗng; giữ module runtime và migration. Xem [báo cáo giữ sửa xóa](code-reuse-review.md). Checklist cũ không xác nhận hoàn thành đặc tả mới.

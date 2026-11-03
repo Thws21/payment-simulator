@@ -41,25 +41,33 @@ export default function RetailWorkbench() {
   }
   return <>
     {(validation || work.message) && <p className="notice" role="status">{validation || work.message}</p>}
-    <div className="grid">
-      <section className="card"><div className="eyebrow">NHẬP DỮ LIỆU / RETAIL</div><h2>Tạo giao dịch</h2>
-        <form onSubmit={prepare}>
+    <form onSubmit={prepare} className="retail-form">
+    <div className="grid device-grid">
+      <section className="card cashier-panel"><div className="panel-heading"><div><span className="section-label">Retail Purchase</span><h2>Thu ngân</h2></div><span className="panel-meta">POS / VND</span></div>
+        <p className="panel-description">Chuẩn bị số tiền và quầy thanh toán trước khi khách xác nhận.</p>
           <label>Terminal POS<select name="terminal" required value={terminalId} disabled={work.busy || !work.canCreate}
             onChange={(event) => setTerminal(event.target.value)}>{work.catalog.terminals.map((terminal) =>
             <option key={terminal.id} value={terminal.id}>{terminal.name} · {terminal.merchantName}</option>)}</select></label>
-          {cardOptions.error && <p className="error" role="alert">{cardOptions.error}</p>}
-          {cardOptions.data ? <CardInputFields options={cardOptions.data} captureMode={effectiveMode}
-            onModeChange={setCaptureMode} disabled={!work.canCreate} /> : <p>Đang tải cách đọc thẻ phù hợp POS…</p>}
           <label>Số tiền (VND)<input name="amount" inputMode="numeric" defaultValue="500000" pattern="[1-9][0-9]{0,9}" maxLength={10} required />
             <small>Từ 1 đến 9.999.999.999 VND, không nhập phần thập phân.</small></label>
           <label>Ghi chú<textarea name="note" maxLength={500} rows={2} /></label>
-          <button disabled={!work.canCreate || !cardOptions.data || !work.catalog.terminals.length}>
+          <a className="device-jump" href="#pos-device">Chuyển đến thiết bị POS ↓</a>
+          <div className="workflow-note"><strong>Xác nhận trước khi gửi</strong><p>Chỉ tạo giao dịch sau khi xem lại thông tin và bấm Xác nhận gửi.</p></div>
+      </section>
+      <section className="card pos-device" id="pos-device" aria-labelledby="pos-device-title">
+        <div className="panel-heading"><div><span className="section-label">Góc nhìn khách</span><h2 id="pos-device-title">Thiết bị POS</h2></div><span className="panel-meta">ACQ</span></div>
+        <div className="device-screen"><span>Thanh toán thẻ · MOCK</span><strong>Chuẩn bị thẻ thử</strong><p>Chọn nguồn thẻ, sau đó xem lại thông tin để xác nhận thanh toán.</p></div>
+        {cardOptions.error && <p className="error" role="alert">{cardOptions.error}</p>}
+        {cardOptions.data ? <CardInputFields options={cardOptions.data} captureMode={effectiveMode}
+          onModeChange={setCaptureMode} disabled={!work.canCreate} /> : <p>Đang tải cách đọc thẻ phù hợp POS…</p>}
+        <button disabled={!work.canCreate || !cardOptions.data || !work.catalog.terminals.length}>
             {work.pending?.completed || work.pending?.rejected ? "Tạo giao dịch mới →" : "Xem lại và xác nhận →"}
           </button>
-        </form>
       </section>
-      <section className="card"><div className="eyebrow">THEO DÕI</div><h2>Kết quả giao dịch</h2>
-        <ExecutionDetail detail={work.detail} refresh={work.refreshDetail} />
+    </div>
+    </form>
+      <section className="card transaction-result"><div className="panel-heading"><div><span className="section-label">Theo dõi & tra cứu</span><h2>Kết quả giao dịch</h2></div><span className="panel-meta">Chỉ đọc trạng thái</span></div>
+        <ExecutionDetail detail={work.detail} refresh={work.refreshDetail} onCashOutcome={work.recordCash} onReversal={work.reverse} onSelect={work.select} busy={work.busy} canReverse={work.canCreate} />
         {work.pending && <div className="pending-panel">
           <h3>Yêu cầu đã lưu trên máy</h3><code>{work.pending.key}</code>
           <p>{work.pending.completed
@@ -73,7 +81,6 @@ export default function RetailWorkbench() {
             <button className="secondary" disabled={work.busy} onClick={work.clear}>Bắt đầu giao dịch mới</button>}
         </div>}
       </section>
-    </div>
     <ExecutionHistory onSelect={work.select} refreshKey={`${work.pending?.key}:${work.pending?.completed}`} />
     {draft && <div className="modal-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="confirm-title" className="card modal">
       <h2 id="confirm-title">Xác nhận gửi Retail MOCK?</h2><p>{formatMoney(draft.body.amountMinor)}</p><p>{draft.body.note}</p>

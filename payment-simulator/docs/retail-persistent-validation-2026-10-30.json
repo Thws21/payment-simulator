@@ -1,0 +1,100 @@
+[
+  {
+    "scenario": "normal",
+    "executionId": "7cd6f165-4597-4f66-af3e-54f55a6df34e",
+    "deliveryStatus": "RESPONSE_RECEIVED",
+    "businessOutcome": "APPROVED",
+    "passed": true
+  },
+  {
+    "scenario": "normal",
+    "executionId": "900c1330-e3e7-471f-a3c5-650973801a4f",
+    "deliveryStatus": "RESPONSE_RECEIVED",
+    "businessOutcome": "APPROVED",
+    "passed": true
+  },
+  {
+    "scenario": "reorder",
+    "executionId": "e99ec48d-f97b-4051-bbcd-61bf4718aed7",
+    "deliveryStatus": "RESPONSE_RECEIVED",
+    "businessOutcome": "APPROVED",
+    "passed": true
+  },
+  {
+    "scenario": "reorder",
+    "executionId": "48b283e6-7300-4f2e-bcaa-e4cd6f8f9e46",
+    "deliveryStatus": "RESPONSE_RECEIVED",
+    "businessOutcome": "APPROVED",
+    "passed": true
+  },
+  {
+    "scenario": "late",
+    "executionId": "0c84f049-5874-49e7-9ab4-07b36587d5f5",
+    "deliveryStatus": "RESPONSE_RECEIVED",
+    "businessOutcome": "APPROVED",
+    "passed": true
+  },
+  {
+    "scenario": "duplicate",
+    "executionId": "50c355e8-9a2a-4500-abd0-938558776dec",
+    "deliveryStatus": "RESPONSE_RECEIVED",
+    "businessOutcome": "APPROVED",
+    "passed": true
+  },
+  {
+    "scenario": "conflict",
+    "executionId": "756bb250-e007-4f91-9a66-b2003922bbd7",
+    "deliveryStatus": "RESPONSE_RECEIVED",
+    "businessOutcome": "APPROVED",
+    "passed": true
+  },
+  {
+    "scenario": "wrong-correlation",
+    "executionId": "6a319ac5-c3bb-4a41-a97d-067f2566d2d9",
+    "deliveryStatus": "TIMED_OUT",
+    "businessOutcome": "UNKNOWN",
+    "passed": true
+  },
+  {
+    "scenario": "silent",
+    "executionId": "fae0d1b5-4e2b-4908-8bfa-5f67d96c659c",
+    "deliveryStatus": "TIMED_OUT",
+    "businessOutcome": "UNKNOWN",
+    "passed": true
+  },
+  {
+    "scenario": "malformed",
+    "executionId": "6aa35d08-f691-4552-911f-5caee27a1880",
+    "deliveryStatus": "TIMED_OUT",
+    "businessOutcome": "UNKNOWN",
+    "passed": true
+  },
+  {
+    "scenario": "disconnect",
+    "executionId": "cd8e58ac-4144-4182-b841-ed694bfb699b",
+    "deliveryStatus": "TIMED_OUT",
+    "businessOutcome": "UNKNOWN",
+    "passed": true
+  },
+  {
+    "scenario": "declined",
+    "executionId": "8a6a45f5-4534-4e63-81cd-0e2e71eb710e",
+    "deliveryStatus": "RESPONSE_RECEIVED",
+    "businessOutcome": "DECLINED",
+    "passed": true
+  },
+  {
+    "scenario": "unknown-code",
+    "executionId": "b5a9c77b-7294-456c-976e-2a4d6c1fe11b",
+    "deliveryStatus": "RESPONSE_RECEIVED",
+    "businessOutcome": "UNKNOWN",
+    "passed": true
+  },
+  {
+    "scenario": "restart",
+    "executionId": "9073ab1b-10f6-4d72-800b-2b9eba1ff261",
+    "deliveryStatus": "TIMED_OUT",
+    "businessOutcome": "UNKNOWN",
+    "passed": true
+  }
+]

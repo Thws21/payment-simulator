@@ -1,7 +1,7 @@
 const storageKey = (userId) => `acq-retail-pending:${userId}`;
 // Chỉ lưu dữ liệu đủ để tra cứu; không sao chép toàn bộ request hoặc ghi chú tự do vào trình duyệt.
 const safeBodyKeys = ["environment", "transactionType", "sourceProfileId", "terminalId", "cardInputId",
-  "amountMinor", "currency", "sourceInputMethod"];
+  "amountMinor", "currency", "sourceInputMethod", "originalExecutionId"];
 function safePending(value) {
   return { key: value.key,
     body: Object.fromEntries(safeBodyKeys.filter((key) => typeof value.body?.[key] === "string")

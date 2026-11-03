@@ -2,21 +2,21 @@ import { useEffect, useState } from "react";
 import { useSession } from "../../shared/auth/SessionContext";
 import { errorMessage } from "../../shared/services/api";
 
-export function useCardOptions(terminalId) {
+export function useCardOptions(terminalId, transactionType = "RETAIL") {
   const { call } = useSession();
   const [state, setState] = useState({ terminalId: null, data: null, error: "" });
   useEffect(() => {
-    setState({ terminalId, data: null, error: "" });
+    setState({ terminalId, transactionType, data: null, error: "" });
     if (!terminalId) return;
     const controller = new AbortController();
-    call(`/master-data/card-options?environment=MOCK&transactionType=RETAIL&terminalId=${encodeURIComponent(terminalId)}`,
+    call(`/master-data/card-options?environment=MOCK&transactionType=${transactionType}&terminalId=${encodeURIComponent(terminalId)}`,
       { signal: controller.signal })
-      .then((data) => { if (!controller.signal.aborted) setState({ terminalId, data, error: "" }); })
-      .catch((error) => { if (!controller.signal.aborted) setState({ terminalId, data: null, error: errorMessage(error) }); });
+      .then((data) => { if (!controller.signal.aborted) setState({ terminalId, transactionType, data, error: "" }); })
+      .catch((error) => { if (!controller.signal.aborted) setState({ terminalId, transactionType, data: null, error: errorMessage(error) }); });
     return () => controller.abort();
-  }, [call, terminalId]);
+  }, [call, terminalId, transactionType]);
   // Không hiển thị capability cũ trong lần render đầu sau khi người dùng đổi POS.
-  return state.terminalId === terminalId ? state : { data: null, error: "" };
+  return state.terminalId === terminalId && state.transactionType === transactionType ? state : { data: null, error: "" };
 }
 
 export default function CardInputFields({ options, captureMode, onModeChange, disabled }) {

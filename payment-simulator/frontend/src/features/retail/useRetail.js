@@ -4,7 +4,7 @@ import { errorMessage } from "../../shared/services/api";
 import { loadPending, persistPending } from "../../shared/services/pendingSubmission";
 import { FINISHED } from "../../shared/constants/execution";
 
-export function useRetail() {
+export function useRetail(transactionType = "RETAIL") {
   const { user, call } = useSession();
   const [initial] = useState(() => {
     try { return { pending: loadPending(user.id) }; }
@@ -55,12 +55,12 @@ export function useRetail() {
     const controller = new AbortController();
     Promise.all([
       call("/master-data/profiles?environment=MOCK", { signal: controller.signal }),
-      call("/master-data/terminals?environment=MOCK&transactionType=RETAIL", { signal: controller.signal }),
+      call(`/master-data/terminals?environment=MOCK&transactionType=${transactionType}`, { signal: controller.signal }),
     ]).then(([profiles, terminals]) => {
       if (!controller.signal.aborted) setCatalog({ profiles, terminals });
     }).catch((error) => { if (!controller.signal.aborted) setMessage(errorMessage(error)); });
     return () => controller.abort();
-  }, [call]);
+  }, [call, transactionType]);
   useEffect(() => { if (initial.pending) act(lookup); }, [initial, act, lookup]);
 
   // Poll yêu cầu đang xử lý độc lập với giao dịch đang xem trong lịch sử.
@@ -101,7 +101,7 @@ export function useRetail() {
   }, [selectedId, pending?.completed, call]);
 
   const canCreate = !initial.error && !busy && (!pending || pending.completed || pending.rejected);
-  async function send(body) {
+  async function send(body, path = "/executions", wireBody = body) {
     return act(async () => {
       // Luôn kiểm tra lại storage trước khi tạo khóa mới, dùng chung giữa route POS và Mobile.
       const previous = loadPending(user.id);
@@ -110,8 +110,11 @@ export function useRetail() {
       }
       const submission = { key: crypto.randomUUID(), body, executionId: null, completed: false };
       save(submission);
+      // Yêu cầu mới chưa có kết quả: không để APPROVED của lần trước dưới nhãn kết quả hiện tại.
+      setSelectedId(null);
+      setDetail(null);
       try {
-        const response = await call("/executions", { method: "POST", key: submission.key, body });
+        const response = await call(path, { method: "POST", key: submission.key, body: wireBody });
         save({ ...submission, executionId: response.executionId });
         setSelectedId(response.executionId);
       } catch (error) {
@@ -134,7 +137,7 @@ export function useRetail() {
     });
   }
   function clear() {
-    if (pending?.completed || pending?.rejected) { save(null); setMessage(""); }
+    if (pending?.completed || pending?.rejected) { save(null); setMessage(""); setSelectedId(null); setDetail(null); }
   }
   async function refreshDetail() {
     return act(async () => {
@@ -145,6 +148,12 @@ export function useRetail() {
     });
   }
   return { pending, busy, message, catalog, detail, canCreate, send, clear, closeSubmission,
+    reverse: (id, reversalReason, mockScenario) => send({ transactionType: "REVERSAL", originalExecutionId: id, reversalReason, mockScenario },
+      `/executions/${id}/reversals`, { reversalReason, mockScenario }),
+    recordCash: (id, cashOutcome) => act(async () => {
+      const result = await call(`/executions/${id}/cash-outcome`, { method: "POST", body: { cashOutcome } });
+      setSelectedId(id); setDetail(result);
+    }),
     prepareCardInput: (body) => act(() => call("/card-inputs", { method: "POST", body })),
     resolve: () => act(lookup), select: setSelectedId, refreshDetail };
 }

@@ -1,13 +1,14 @@
-# ACQ Simulator — POS Retail và NAPAS TCP lab
+# ACQ Simulator — Retail TCP lab và nghiệp vụ MVP mock
 
-Cập nhật: 29/10/2026. Môi trường mô phỏng với dữ liệu thẻ test, không chuyển tiền thật.
+Cập nhật: 30/10/2026. Môi trường mô phỏng với dữ liệu thẻ test, không chuyển tiền thật.
 
-Hệ thống mô phỏng phía ACQ: POS/Mobile web gửi yêu cầu JSON tới backend, backend tạo bản tin ISO 8583,
-gửi tới Simulator Go qua TCP, đối chiếu phản hồi, lưu giao dịch và trả kết quả về giao diện.
+Hệ thống mô phỏng phía ACQ: POS/Mobile web gửi JSON tới backend. Retail có thể tạo ISO 8583 gửi tới Simulator Go qua TCP;
+Cash, Balance và Reversal dùng profile JSON mock riêng. Backend kiểm tra phản hồi, lưu giao dịch và trả kết quả lên giao diện.
 
 ## 1. Chức năng hiện có
 
 - **POS Retail/VND:** chọn POS, thẻ test, nhập số tiền, xem lại thông tin và xác nhận gửi. Profile NAPAS Retail lab dùng thẻ từ fixture và `NO_PIN`, số tiền từ 1 đến 9.999.999.999 VND.
+- **Cash/Balance/Reversal JSON mock:** rút tiền ATM và ghi kết quả thiết bị riêng; vấn tin số dư từ phản hồi mock; Reversal thủ công theo policy, giữ kết quả gốc và chống đảo trùng. Có kịch bản từ chối/timeout/muộn và dữ liệu số dư hỏng/zero/overflow. [Hướng dẫn](docs/mvp-mock-business-flows.md).
 - **ISO 8583:** codec NAPAS ASCII v1 hỗ trợ cấu trúc 49 DE, bitmap phụ, LLVAR/LLLVAR, framing và TLV. Profile Retail dựng `0200`, kiểm tra `0210`, có dữ liệu thẻ, TID/MID, STAN/RRN và quy tắc đối chiếu riêng.
 - **TCP lâu dài:** một reader/socket và writer tuần tự theo connection version; nhiều giao dịch có thể chờ phản hồi, kể cả phản hồi đảo thứ tự. ACQ theo dõi binding active để mở kết nối trước giao dịch đầu tiên.
 - **Xử lý lỗi:** connect/write/response timeout độc lập, write watchdog và reconnect theo backoff 1–30 giây. Không tự phát lại giao dịch tài chính hoặc tự reversal khi timeout/mất kết nối/restart.
@@ -16,11 +17,11 @@ gửi tới Simulator Go qua TCP, đối chiếu phản hồi, lưu giao dịch 
 - **Đăng nhập và chống trùng:** JWT, idempotency theo người dùng + khóa; TESTER xem giao dịch của mình, ADMIN xem theo quyền backend.
 - **Simulator Go độc lập:** hỗ trợ chấp nhận/từ chối, silent, late, disconnect, sai correlation, duplicate, conflict, frame hỏng và reorder; trace có connection ID, STAN/RRN và DE đã lọc.
 
-Backend dùng Java 21, Spring Boot 3.5.16, PostgreSQL/JDBC và Flyway V1–V10 theo kiến trúc modular monolith.
+Backend dùng Java 21, Spring Boot 3.5.16, PostgreSQL/JDBC và Flyway V1–V11 theo kiến trúc modular monolith.
 Frontend là một React/Vite app với các route `/pos/*`, `/mobile/*`, `/admin/*`; Docker đóng gói frontend cùng backend.
 
-Phạm vi hiện tại là **một instance ACQ, Retail lab, thẻ từ/VND/NO_PIN**. Chưa triển khai PIN/MAC/HSM,
-sign-on/echo, Cash, Balance, Mini Statement, Reversal, QR/NFC/IBFT, mobile native hoặc xác nhận tương thích NAPAS/WAY4 bên ngoài.
+Phạm vi hiện tại là **một instance ACQ, Retail TCP lab và bốn nghiệp vụ JSON mock/VND**. Chưa triển khai PIN/MAC/HSM,
+sign-on/echo, profile NAPAS Cash/Balance/Reversal qua TCP, Mini Statement, QR/NFC/IBFT, mobile native hoặc xác nhận tương thích NAPAS/WAY4 bên ngoài.
 Hỗ trợ cấu trúc 49 DE không đồng nghĩa đã triển khai tất cả nghiệp vụ NAPAS.
 
 ## 2. Chạy nhanh môi trường nghiệm thu riêng
@@ -40,6 +41,10 @@ Sau khi backend sẵn sàng, chạy script để cấu hình binding tới Go Si
 
 Script tạo 14 execution test trong 12 kịch bản, bao gồm restart backend không phát lại request; kết thúc sẽ trả mock về `normal`.
 Sau đó mở **http://127.0.0.1:18081/pos**, đăng nhập bằng `tester` hoặc `admin`, mật khẩu **`AcceptanceOnly123!`**.
+
+Cash: **http://127.0.0.1:18081/pos/cash**; Balance: **http://127.0.0.1:18081/pos/balance**.
+Reversal nằm trong chi tiết giao dịch đủ điều kiện; Retail NAPAS vẫn bị chặn đảo vì chưa có MAC/policy tương thích.
+Chạy `.\scripts\test-mvp-business.ps1` để kiểm tra ba nghiệp vụ JSON mock trong môi trường nghiệm thu.
 
 Đây là Compose riêng, không đọc `.env` hoặc dùng database demo. Database dùng tmpfs với dữ liệu giả;
 các cổng 18081 và 12346 cần còn trống. Cấu hình mẫu và tài khoản trên chỉ dùng cho môi trường nghiệm thu này.
@@ -78,7 +83,7 @@ docker compose --env-file .env -f infra/compose.yaml logs -f backend
 - POS: http://127.0.0.1:8080/pos.
 - PostgreSQL mặc định: `127.0.0.1:55433`, database `acq_simulator`, user `acq`. Đặt `DB_PORT=15433` trong `.env` nếu cổng mặc định không dùng được.
 - Tài khoản `admin` và `tester` dùng mật khẩu bootstrap đã đặt. Chỉ tạo hash lần đầu; restart không reset mật khẩu.
-- Flyway tự chạy V1–V10. V8 thêm nguồn thẻ mã hóa, V9 thêm profile NAPAS Retail/bộ cấp STAN, V10 thêm phiên bản kết nối TCP lâu dài. Không chạy lại SQL migration bằng tay.
+- Flyway tự chạy V1–V11. V8 thêm nguồn thẻ mã hóa, V9 thêm profile NAPAS Retail/bộ cấp STAN, V10 thêm phiên bản kết nối TCP lâu dài. Không chạy lại SQL migration bằng tay.
 
 Binding ban đầu dùng `MOCK_JSON`. Các chế độ có thể chọn cho giao dịch mới:
 
@@ -205,11 +210,20 @@ Kết quả xác minh ngày **29/10/2026**: **95 backend tests**, **9 frontend t
 gồm cùng socket, đảo thứ tự, timeout/phản hồi muộn, duplicate/conflict, sai correlation, frame hỏng,
 mất kết nối, mã 05/91 và restart không phát lại.
 
-Nghiệm thu UI trực tiếp còn mở vì công cụ browser chưa khả dụng; kết quả component/API không thay thế thao tác kiểm tra trên trình duyệt.
+Cập nhật ngày **30/10/2026**: **98 backend tests**, **10 frontend tests**, frontend/Docker build và [12 kịch bản ACQ–Go/14 executions](docs/retail-persistent-validation-2026-10-30.json) đạt sau refactor.
+[Nghiệm thu trực tiếp UI](docs/retail-ui-validation-2026-10-30.md) đã kiểm tra xác nhận, hai giao dịch, đổi POS/Mobile,
+reload/đóng mở tab, mất HTTP response, resolve 404/khép khóa và quyền Admin. Đối chiếu DB mỗi execution thử chỉ một attempt/outbound.
+Đã sửa lỗi giữ kết quả APPROVED cũ khi giao dịch mới mất phản hồi. Nghiệm thu này áp dụng desktop/in-app browser, chưa thay thế kiểm tra mọi thiết bị.
 
 ## 7. Tài liệu thiết kế và triển khai
 
+Nghiệm thu nghiệp vụ MVP ngày **30/10/2026**: **120 backend tests**, **12 frontend tests**, frontend/Docker build đạt;
+[20 ca Cash/Balance/Reversal](docs/mvp-business-validation-2026-10-30.json) và [12 kịch bản Retail TCP](docs/retail-persistent-mvp-validation-2026-10-30.json) đạt.
+Xem [hướng dẫn và bằng chứng](docs/mvp-mock-business-flows.md) cho UI, policy và giới hạn tích hợp ngoài.
+
 - [Kiến trúc, ranh giới module và cây thư mục](docs/architecture.md).
+- [Quy tắc bốn nghiệp vụ MVP và các điều kiện tích hợp còn thiếu](docs/mvp-business-rules.md).
+- [Cash, Balance và Reversal: cách dùng, API, policy và kiểm thử](docs/mvp-mock-business-flows.md).
 - [Roadmap, checklist và nhật ký bằng chứng](docs/project-roadmap.md).
 - [POS Retail và TCP lâu dài](docs/retail-persistent.md).
 - [Codec NAPAS, quy ước lab và giới hạn](docs/napas-codec.md), [danh mục 49 DE](docs/napas-field-catalog.md).
@@ -219,3 +233,7 @@ Nghiệm thu UI trực tiếp còn mở vì công cụ browser chưa khả dụn
 - [Trạng thái giao dịch](docs/transaction-states.md), [thiết kế database](docs/database-design.md).
 - [Hợp đồng OpenAPI](docs/api/openapi.yaml): `x-implementation-status` phân biệt endpoint đã có và dự kiến.
 - [Slice 1 ban đầu](docs/slice1-implementation.md): tài liệu lịch sử.
+
+## ISO/TCP bốn nghiệp vụ (30/10/2026)
+
+Profile riêng `ACQ_ISO8583_LAB_V1` hỗ trợ Retail, Cash, Balance và Reversal tới Go; thẻ từ fixture, NO_PIN, không MAC. Migration V12 không tự chuyển binding. Xem [hướng dẫn chạy, mapping và ngoại lệ](docs/iso-business-lab.md). Môi trường nghiệm thu riêng dùng web 18082/Go 12347; script `scripts/start-iso-business-acceptance.ps1` kiểm tra cổng và kích hoạt binding có audit.

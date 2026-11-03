@@ -3,7 +3,12 @@ package vn.acq.simulator.catalog;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,6 +17,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -124,6 +130,52 @@ class CatalogTest {
         db.update("UPDATE app_users SET active=false WHERE id=?",ACTOR);
         try{mvc.perform(get("/api/v1/catalog").param("environment","MOCK").with(jwt().jwt(j->j.subject(ACTOR.toString())))).andExpect(status().isUnauthorized());}
         finally{db.update("UPDATE app_users SET active=true WHERE id=?",ACTOR);}
+    }
+    UUID singleIsoTerminal(String type,String terminalType){
+        UUID terminal="POS".equals(terminalType)?POS:UUID.fromString("40000000-0000-0000-0000-000000000012");
+        UUID template=UUID.fromString("CASH".equals(type)?"70000000-0000-0000-0000-000000000013":"70000000-0000-0000-0000-000000000014");
+        db.update("UPDATE active_configuration_bindings SET connection_version_id='60000000-0000-0000-0000-000000000012',message_template_version_id=? WHERE environment='MOCK' AND transaction_type=?",template,type);
+        db.update("UPDATE terminals SET active=(id=?) WHERE environment='MOCK'",terminal);
+        return terminal;
+    }
+    static Stream<Arguments> invalidIsoIdentifiers(){
+        return Stream.of(new String[]{"CASH","ATM"},new String[]{"BALANCE_INQUIRY","ATM"},new String[]{"BALANCE_INQUIRY","POS"})
+            .flatMap(context->Stream.of(
+                Arguments.of(context[0],context[1],"TID","É1234567"),
+                Arguments.of(context[0],context[1],"TID","A123456\n"),
+                Arguments.of(context[0],context[1],"ACCEPTOR","É12345678901234"),
+                Arguments.of(context[0],context[1],"ACCEPTOR","A1234567890123\t")));
+    }
+    @ParameterizedTest
+    @MethodSource("invalidIsoIdentifiers")
+    @Transactional
+    void isoCashAndBalanceExcludeNonPrintableAsciiIdentifiers(String type,String terminalType,String field,String invalid) throws Exception {
+        UUID terminal=singleIsoTerminal(type,terminalType);
+        // Đúng 8/15 ký tự nhưng không phải 8/15 byte ASCII in được theo validator tiếp nhận.
+        assertThat(invalid).hasSize("TID".equals(field)?8:15);
+        if("TID".equals(field))db.update("UPDATE terminals SET communication_code=? WHERE id=?",invalid,terminal);
+        else if("ATM".equals(terminalType))db.update("UPDATE terminals SET acceptor_communication_code=? WHERE id=?",invalid,terminal);
+        else db.update("UPDATE merchants SET communication_code=? WHERE id=(SELECT merchant_id FROM terminals WHERE id=?)",invalid,terminal);
+        JsonNode selected=capability(json.readTree(catalog("MOCK")),type,terminalType);
+        assertThat(selected.path("terminalIds")).isEmpty();
+        assertThat(selected.path("available").asBoolean()).isFalse();
+        assertThat(selected.path("reasonCode").asText()).isEqualTo("TERMINAL_UNAVAILABLE");
+        mvc.perform(get("/api/v1/master-data/terminals").param("environment","MOCK").param("transactionType",type)
+            .with(jwt().jwt(j->j.subject(ACTOR.toString())))).andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+    }
+    @ParameterizedTest
+    @CsvSource({"CASH,ATM","BALANCE_INQUIRY,ATM","BALANCE_INQUIRY,POS"})
+    @Transactional
+    void isoCashAndBalanceKeepValidAsciiTerminalEligible(String type,String terminalType) throws Exception {
+        UUID terminal=singleIsoTerminal(type,terminalType);
+        JsonNode selected=capability(json.readTree(catalog("MOCK")),type,terminalType);
+        assertThat(selected.path("available").asBoolean()).isTrue();
+        assertThat(selected.path("terminalIds")).hasSize(1);
+        assertThat(selected.path("terminalIds").get(0).asText()).isEqualTo(terminal.toString());
+        mvc.perform(get("/api/v1/master-data/terminals").param("environment","MOCK").param("transactionType",type)
+            .with(jwt().jwt(j->j.subject(ACTOR.toString())))).andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].id").value(terminal.toString()))
+            .andExpect(jsonPath("$[0].communicationCode").isString()).andExpect(jsonPath("$[0].terminalType").value(terminalType));
     }
     @Test void otherActorReadIsDeniedEvenWhenJwtStillClaimsAdmin() throws Exception {
         UUID owner=UUID.randomUUID();

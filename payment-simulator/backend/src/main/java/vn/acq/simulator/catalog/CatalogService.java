@@ -95,7 +95,7 @@ public class CatalogService {
                 JOIN connection_profiles p ON p.id=c.profile_id AND p.active
                 WHERE t.environment=? AND t.active AND (t.terminal_type='ATM' OR m.active)
                 AND (?<>'CASH' OR t.terminal_type='ATM') AND c.settings->>'connector' IN ('MOCK_JSON','ACQ_ISO8583_LAB_V1')
-                AND (c.settings->>'connector'='MOCK_JSON' OR (length(t.communication_code)=8 AND ((t.terminal_type='ATM' AND length(t.acceptor_communication_code)=15) OR (t.terminal_type='POS' AND length(m.communication_code)=15)))) ORDER BY t.code
+                AND (c.settings->>'connector'='MOCK_JSON' OR (t.communication_code ~ '^[ -~]{8}$' AND ((t.terminal_type='ATM' AND t.acceptor_communication_code ~ '^[ -~]{15}$') OR (t.terminal_type='POS' AND m.communication_code ~ '^[ -~]{15}$')))) ORDER BY t.code
                 """,transactionType,environment,transactionType);
         }
         if(transactionType!=null&&!"RETAIL".equals(transactionType))return List.of();

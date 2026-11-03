@@ -17,7 +17,44 @@ servers:
     description: Local Development Server
 security:
   - BearerAuth: []
+x-integration-contract:
+  configuration: acq.integration-contract
+  validation-interface: vn.acq.simulator.contract.ContractValidator.validateContract(BindingProfile)
+  scope: >-
+    Chỉ kiểm tra độ đầy đủ hợp đồng hai chặng ACQ-NAPAS và NAPAS-WAY4.
+    READY không xác minh socket, sign-on, provider hoặc tương thích NAPAS/WAY4.
+    Cấu hình ngoài hệ thống mặc định disabled và BLOCKED; không thay binding lab trong DB.
+  existing-api-mapping:
+    catalog: [/master-data/profiles, /master-data/terminals, /master-data/card-options]
+    submissions: [/executions, /executions/resolve, /executions/close-submission]
+    cash-result: /executions/{id}/cash-outcome
+    reversals: /executions/{id}/reversals
+    connections: /admin/integration-contract
+  deferred-contracts: >-
+    Actor permissions, channel/accountRef, typed ExecutionView/ValidatedMessage và revision
+    sẽ được chuyển đổi cùng consumer trong task tương ứng; API hiện dùng executionId UUID,
+    version integer và amountMinor chuỗi integer. Không đổi wire API trong bootstrap.
 paths:
+  /admin/integration-contract:
+    get:
+      tags: [Integration Contract]
+      x-implementation-status: implemented-contract-validation
+      summary: ADMIN kiểm tra đầu vào hợp đồng hai chặng ngoài hệ thống
+      description: >-
+        Chỉ đọc, yêu cầu ADMIN còn active. Không mở socket, gửi ISO hoặc đổi cấu hình.
+        Báo cáo chỉ có path/code; không trả địa chỉ, security references hay dữ liệu thẻ.
+        READY chỉ thể hiện đủ thông tin hợp đồng, không thay readiness giao dịch hoặc bằng chứng L3/L4.
+      responses:
+        '200':
+          description: Báo cáo đầy đủ hoặc BLOCKED vì disabled/thiếu/sai/placeholder
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationContractReport'
+        '401':
+          description: Chưa xác thực hoặc tài khoản không còn active
+        '403':
+          description: Không có quyền ADMIN
   /master-data/card-options:
     get:
       tags:
@@ -3370,6 +3407,28 @@ components:
                 type: string
                 format: date-time
   schemas:
+    IntegrationContractReport:
+      type: object
+      additionalProperties: false
+      required: [readiness, issues]
+      properties:
+        readiness:
+          type: string
+          enum: [READY, BLOCKED]
+          description: Độ đầy đủ hợp đồng; không xác minh kết nối hoặc provider ngoài hệ thống.
+        issues:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [path, code]
+            properties:
+              path:
+                type: string
+                description: Đường dẫn thuộc BindingProfile; không chứa giá trị cấu hình.
+              code:
+                type: string
+                enum: [MISSING, DISABLED, INVALID, PLACEHOLDER]
     MockBusinessRequest:
       oneOf:
         - $ref: '#/components/schemas/MockCashRequest'

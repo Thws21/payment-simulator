@@ -35,6 +35,27 @@ Nó giúp lifecycle không biết adapter đang dùng phản hồi trong bộ nh
 Tên module napas nói về trách nhiệm protocol/transport; đích kết nối thực tế được chọn bằng cấu hình.
 Không mặc định mọi triển khai đều kết nối trực tiếp NAPAS; khi có WAY4 training phải chốt lại sơ đồ thực tế.
 
+Hợp đồng tích hợp ngoài hệ thống nằm trong `acq.integration-contract` của `application.yml`, được bind
+thành record bất biến `contract.BindingProfile`. `ContractValidator.validateContract(BindingProfile)`
+trả `ValidationReport(readiness, issues)`; mỗi issue chỉ có `path` và `code`, không chứa giá trị cấu hình.
+`GET /api/v1/admin/integration-contract` dành cho ADMIN còn active, chỉ đọc báo cáo này.
+`READY` ở đây chỉ có nghĩa hợp đồng đủ thông tin, không xác nhận socket, sign-on, provider hoặc NAPAS/WAY4 đã kiểm chứng.
+Runtime lab vẫn dùng connection version trong DB; hợp đồng này không mở socket hay kích hoạt nghiệp vụ.
+
+Hai chặng bắt buộc: `acqNapas` có local là ACQ; `napasWay4` có local là NAPAS.
+Theo đặc tả UC 00, ACQ Client/NAPAS Server là baseline S4 §6.1.1 tr.25–26; WAY4 TS Client/NAPAS Server
+hoặc NAPAS Client/WAY4 TS Server phải chốt bằng adapter thực tế. Config chưa điền role, địa chỉ hoặc port khi chưa có xác nhận.
+Mỗi chặng cần `logicalPeerId`, `localRole` (CLIENT/SERVER), `localEndpoint`/`remoteEndpoint` (`host`, `port`),
+`adapterRef`, `dialectRef`, `networkManagementRef`, `correlationRef`; timeout `connectMillis`, `responseMillis`, `echoMillis`.
+Framing phải chốt `lengthEncoding`, `prefixBytes`, `lengthIncludesPrefix`, `lengthIncludesHeader`, `headerHex`,
+`charset`, `bitmap`, `maxFrameBytes`. `headerHex: ""` xác nhận không có header; null là chưa biết.
+`security` chỉ chứa `transportRef`, `messageProviderRef`, `approvalRef`, không chứa keys/PIN.
+Toàn hợp đồng cần `responseCodeMappingRef` (dịch vụ, nguồn RC và ngữ nghĩa reversal ACK), `goldenVectorsRef`
+(byte mẫu request/response độc lập theo từng nghiệp vụ, cả hai chặng) và `approvalRef`.
+Nguồn baseline: S2 §5 tr.19–20 / bảng nghiệp vụ tr.65–88, S4 §6.1.1 tr.25–26, S5 §4 tr.9–16;
+baseline không thay cho dialect/vector/phê duyệt của môi trường được cấp.
+Thiếu bất kỳ đầu vào bắt buộc, disabled hoặc endpoint placeholder đều `BLOCKED`; giá trị mẫu lab không chứng minh tích hợp ngoài hệ thống.
+
 | Thành phần | Làm gì | Không giao trách nhiệm này cho nó |
 |---|---|---|
 | POS/Mobile web | Nhập nghiệp vụ, xác nhận, lưu khóa yêu cầu, tra cứu, hiển thị kết quả | Không build/parse ISO, không tự quyết định approved/reversal |

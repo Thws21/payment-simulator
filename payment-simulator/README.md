@@ -150,7 +150,11 @@ Thao tác này không hủy giao dịch tài chính đã tiếp nhận.
 
 ## 5. Phát triển frontend/backend riêng
 
-Cần Java 21, Maven, Node.js từ 22.12.0 và PostgreSQL. Nếu chạy mock ngoài Docker, cần thêm Go 1.27.
+Cần Java 21, Maven 3.9.16, Node.js từ 22.12.0 và PostgreSQL 17. Stack được giữ theo code hiện có:
+Spring Boot 3.5.16 quản lý phiên bản Java dependencies/plugins; frontend khóa chính xác các dependency
+theo `package-lock.json` (React 19.3.1, React Router 7.18.4, Vite 7.3.7, Vitest 5.0.5).
+Dùng npm 11.11.0 và `npm ci`; không đổi stack hoặc tạo app thứ hai. Nếu chạy mock ngoài Docker, cần thêm Go 1.27.
+Chưa có Maven wrapper vì bộ wrapper chưa có trong cache offline; dùng Maven đã cài với phiên bản trên.
 Chỉ khởi động service `db` trong Compose local khi chạy Java trực tiếp để tránh tranh cổng 8080.
 
 Build frontend trước để JAR/backend phục vụ đúng React app:

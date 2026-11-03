@@ -17,6 +17,13 @@ acq:
   card-input-secret: ${ACQ_CARD_INPUT_SECRET:${acq.jwt-secret}}
   bootstrap-password: ${ACQ_BOOTSTRAP_PASSWORD:}
   worker-enabled: ${ACQ_WORKER_ENABLED:true}
+  # Chỉ kiểm tra độ đầy đủ hợp đồng ngoài hệ thống; không thay binding lab trong DB hoặc mở socket.
+  # Giữ disabled và null khi chưa được cấp thông số; không dùng endpoint/framing/security minh họa.
+  integration-contract:
+    id: acq-napas-way4
+    version: "1"
+    enabled: false
+    # Chưa khai báo acq-napas, napas-way4 và các approval/vector/RC refs khi chưa được cấp.
 
 # Không ghi chi tiết request hoặc token vào log mặc định.
 logging:

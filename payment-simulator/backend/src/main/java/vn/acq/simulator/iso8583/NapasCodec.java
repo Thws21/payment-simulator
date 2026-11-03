@@ -4,8 +4,11 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-// Profile NAPAS ASCII v1: DE55 là binary TLV, prefix tính theo byte, không phải chuỗi hex.
+// Dialect ASCII lab/demo: DE55 là binary TLV; không chứng minh binding NAPAS ngoài hệ thống.
 public final class NapasCodec {
+    private final Map<Integer, FieldDefinitions.Field> definitions;
+    public NapasCodec() { this(FieldDefinitions.ALL); }
+    NapasCodec(Map<Integer, FieldDefinitions.Field> definitions) { this.definitions = Map.copyOf(definitions); }
     public byte[] encodeBody(IsoMessage message){
         if(message.mti()==null||!message.mti().matches("[0-9]{4}"))throw new CodecException("MTI",0,0);
         boolean secondary=message.secondaryBitmap()||message.fields().keySet().stream().anyMatch(n->n>64);
@@ -57,8 +60,8 @@ public final class NapasCodec {
     }
     public byte[] encodeFrame(IsoMessage message){return IsoFraming.encode(encodeBody(message));}
     public IsoMessage decodeFrame(byte[] frame){return decodeBody(IsoFraming.decode(frame));}
-    private static FieldDefinitions.Field definition(int n,int offset){
-        var f=FieldDefinitions.ALL.get(n);if(f==null)throw new CodecException("UNSUPPORTED_FIELD",n,offset);return f;
+    private FieldDefinitions.Field definition(int n,int offset){
+        var f=definitions.get(n);if(f==null)throw new CodecException("UNSUPPORTED_FIELD",n,offset);return f;
     }
     private static byte[] bitmap(byte[] data,int offset){
         require(data,offset,16,1);byte[] bits=new byte[8];

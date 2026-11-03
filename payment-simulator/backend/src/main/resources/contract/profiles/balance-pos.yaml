@@ -1,0 +1,149 @@
+id: balance-pos
+source: "S2 7.2.2.1 pp81-83"
+sourceDocument: "dac-ta-ky-thuat-va-kiem-thu-acq-pos-atm-day-du-de.docx"
+status: SOURCE_CATALOG_EXTERNAL_BLOCKED
+demonstrationDialect: DEMONSTRATION_ASCII_HEX_BITMAP_V1
+secondaryBitmapPolicy: REQUIRED_IN_DEMONSTRATION_ONLY
+directions: ["ACQ_TO_SW","SW_TO_ISS","ISS_TO_SW","SW_TO_ACQ"]
+issues: ["EXTERNAL_BINDING_SECURITY_AND_APPROVED_VECTORS_ABSENT","SECONDARY_BITMAP_PHYSICAL_BINDING_UNRESOLVED"]
+mti:
+  format: "n4"
+  values: ["0200","0210"]
+  notes: "Message Type; S2 §7.2.2.1, tr.81–83."
+primaryBitmap:
+  format: "an16"
+  rules: ["M","M","M","→"]
+  notes: "Bitmap chính; giữ các ký hiệu của bảng nguồn, dựng từ tập DE."
+fields:
+  - number: 1
+    format: "an16"
+    rules: ["M","M","M","→"]
+    notes: "Secondary Bitmap: Bảng nguồn ghi M. Bitmap phụ biểu diễn DE65–128; quy tắc hiện diện vật lý và bit chỉ báo phải chốt trong profile, không tự đổi phân loại M của bảng nguồn. [S2 tr.81]"
+  - number: 2
+    format: "an..19 LLVAR"
+    rules: ["M","→","ME","→"]
+    notes: "Primary Account Number: PAN từ nguồn thẻ test; kiểm tra echo theo profile, che khi hiển thị hoặc ghi trace. [S2 tr.81]"
+  - number: 3
+    format: "n6"
+    rules: ["M","→","ME","→"]
+    notes: "Processing Code: 30xx00; account type theo profile. [S2 tr.81]"
+  - number: 4
+    format: "n12"
+    rules: ["M","→","ME","→"]
+    notes: "Transaction Amount: Zero-filled trên wire; DB amount NULL; không yêu cầu người dùng nhập số tiền. [S2 tr.81]"
+  - number: 7
+    format: "n10"
+    rules: ["M","→","ME","→"]
+    notes: "Transmission Date and Time: MMDDhhmmss theo GMT/UTC; lưu để matching. Reversal dùng giá trị mới. [S2 tr.81]"
+  - number: 11
+    format: "n6"
+    rules: ["M","→","ME","→"]
+    notes: "STAN: STAN theo profile; kiểm tra cùng các trường correlation khác. Reversal cấp STAN mới. [S2 tr.81]"
+  - number: 12
+    format: "n6"
+    rules: ["M","→","ME","→"]
+    notes: "Local Transaction Time: hhmmss theo GMT+7; không lấy UTC làm local time. [S2 tr.81]"
+  - number: 13
+    format: "n4"
+    rules: ["M","→","ME","→"]
+    notes: "Local Transaction Date: MMDD theo GMT+7; dùng cùng instant với DE7. [S2 tr.81]"
+  - number: 14
+    format: "n4"
+    rules: ["O","→","-","-"]
+    notes: "Expiration Date: YYMM từ nguồn thẻ; O trong request, không xuất hiện trong response theo bảng. [S2 tr.81]"
+  - number: 15
+    format: "n4"
+    rules: ["-","M","ME","→"]
+    notes: "Settlement Date: MMDD do phía cung cấp settlement gửi. Giữ chú thích timezone của đúng bảng nghiệp vụ. [S2 tr.81]"
+  - number: 18
+    format: "n4"
+    rules: ["M","→","ME","→"]
+    notes: "Merchant Type: MCC theo terminal/capability đã được cấp. [S2 tr.81]"
+  - number: 19
+    format: "n3"
+    rules: ["C","→","CE","→"]
+    notes: "Institution Country Code: C theo ghi chú CBFT trong bảng nguồn. Trường được liệt kê dù luồng demo không kích hoạt điều kiện này; response CE giữ giá trị gốc khi điều kiện áp dụng. [S2 tr.81]"
+  - number: 22
+    format: "n3"
+    rules: ["M","→","-","-"]
+    notes: "POS Entry Mode: Hai số đầu là cách thu PAN, số cuối là PIN capability; không suy giá trị từ tên route hoặc NO_PIN. [S2 tr.81]"
+  - number: 23
+    format: "n3"
+    rules: ["C","→","CE","→"]
+    notes: "Card Sequence Number: Bắt buộc khi giao dịch chip theo ghi chú; không xuất hiện với thẻ từ theo §6.2.19 tr.37. Giữ trường C trong tài liệu; CE giữ gốc nếu áp dụng. [S2 tr.81]"
+  - number: 25
+    format: "n2"
+    rules: ["M","→","-","-"]
+    notes: "POS Condition Code: POS condition lấy từ terminal/profile. [S2 tr.82]"
+  - number: 32
+    format: "n..11 LLVAR"
+    rules: ["M","→","ME","→"]
+    notes: "Acquiring Institution Identification Code: Định danh tổ chức theo profile được cấp. Chú thích ISS/international trong một số bảng khác tên trường ACQ: phải xác nhận, không tự sửa nghĩa nguồn. [S2 tr.82]"
+  - number: 35
+    format: "z..37 LLVAR"
+    rules: ["C","→","-","-"]
+    notes: "Track 2 Data: Dấu phân cách = với thẻ từ hoặc D với chip theo nguồn. Không lưu/log full track; tính M/C phụ thuộc đúng bảng ATM/POS. [S2 tr.82]"
+  - number: 36
+    format: "z..104 LLLVAR"
+    rules: ["O","→","-","-"]
+    notes: "Track 3 Data: Tùy chọn trong request theo bảng. Không gửi khi dữ liệu/profile không dùng, nhưng không loại khỏi đặc tả; không lưu/log full Track 3. [S2 tr.82]"
+  - number: 37
+    format: "an12"
+    rules: ["M","→","ME","→"]
+    notes: "RRN: RRN; giữ echo hoặc original theo quy định, không dùng riêng lẻ làm khóa matching. [S2 tr.82]"
+  - number: 38
+    format: "ans6"
+    rules: ["-","-","C","→"]
+    notes: "Authorization Identification Response: Có khi response thành công theo ghi chú; không gán giá trị nếu không có dữ liệu. [S2 tr.82]"
+  - number: 39
+    format: "an2"
+    rules: ["-","-","M","→"]
+    notes: "Response Code: Mã phản hồi của đúng giao diện; không đồng nhất timeout local với mã do switch/Issuer trả. [S2 tr.82]"
+  - number: 41
+    format: "ans8"
+    rules: ["M","→","ME","→"]
+    notes: "Terminal Identification: TID wire từ terminal đã chụp; response echo/original theo bảng. [S2 tr.82]"
+  - number: 42
+    format: "ans15"
+    rules: ["M","→","-","-"]
+    notes: "Card Acceptor Identification: Acceptor ID theo cấu hình terminal; không bắt ATM thuộc merchant bán lẻ. [S2 tr.82]"
+  - number: 43
+    format: "ans40"
+    rules: ["M","→","-","-"]
+    notes: "Card Acceptor Name and Location: Tên và vị trí acceptor theo cấu hình wire. [S2 tr.82]"
+  - number: 45
+    format: "ans..79 LLVAR"
+    rules: ["O","→","-","-"]
+    notes: "Track 1 Data: Tùy chọn trong request. Không loại trường khỏi bảng; không lưu/log full Track 1. [S2 tr.82]"
+  - number: 49
+    format: "n3"
+    rules: ["M","→","ME","→"]
+    notes: "Transaction Currency Code: Currency code dạng số theo profile; VND là 704 nếu dùng VND. [S2 tr.82]"
+  - number: 52
+    format: "an16"
+    rules: ["C","→","-","-"]
+    notes: "PIN Data: PIN data theo security profile/key domain. Thẻ từ vẫn có thể cần PIN; ATM và POS có phân loại khác nhau. Không dùng PIN block giả và không log/lưu PIN data. [S2 tr.82]"
+  - number: 54
+    format: "ans..120 LLLVAR"
+    rules: ["-","-","M","→"]
+    notes: "Additional Amounts: Dữ liệu số dư theo profile; zero-fill khi không thành công không phải số dư 0 hợp lệ. Kiểm tra cấu trúc, currency, sign và overflow. [S2 tr.83]"
+  - number: 55
+    format: "b..255 LLLVAR"
+    rules: ["C","→","O","→"]
+    notes: "Chip Data: C trong request, ghi chú bắt buộc khi giao dịch chip; response theo đúng ký hiệu nguồn. Luồng thẻ từ không tạo dữ liệu chip giả; trường vẫn được giữ trong đặc tả. [S2 tr.83]"
+  - number: 60
+    format: "ans..60 LLLVAR"
+    rules: ["C","C+","CE","C+"]
+    notes: "User Defined Field: Theo ghi chú UPI chip của bảng gốc. Dấu + cho phép thay đổi nội dung tại switch; không áp quy tắc echo cứng khi có C+. [S2 tr.83]"
+  - number: 63
+    format: "ans..16 LLLVAR"
+    rules: ["-","M","ME","→"]
+    notes: "Transaction Reference Number: TRN do NAPAS cấp; giữ bản gốc khi reversal theo điều kiện/bảng nguồn. [S2 tr.83]"
+  - number: 102
+    format: "an..28 LLVAR"
+    rules: ["-","-","M","→"]
+    notes: "From Account Identification: Thông tin tài khoản do Issuer cung cấp; M/O khác nhau theo dịch vụ và terminal. Zero-fill khi thất bại không là dữ liệu tài khoản thật; che khi lưu/hiển thị. [S2 tr.83]"
+  - number: 128
+    format: "an16"
+    rules: ["O","O","O","O"]
+    notes: "Message Authentication Code: MAC ISO theo provider/key domain. Phân loại O hoặc M giữ đúng bảng nguồn; yêu cầu bổ sung của môi trường đích phải ghi riêng. [S2 tr.83]"

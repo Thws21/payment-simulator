@@ -16,6 +16,49 @@ V8 thêm `card_inputs`: owner/context, capture/PIN mode, masked PAN, payload mã
 Execution có unique FK `card_input_id`; source_profile_id nullable khi có nguồn nhập tay, nhánh legacy vẫn cần profile.
 Thời hạn nguồn chỉ kiểm tra khi tiếp nhận mới; replay cùng khóa đọc execution cũ. Xem [luồng nguồn thẻ](card-input-flow.md).
 
+## Ánh xạ đặc tả đầy đủ DE vào schema hiện có — Task 02
+
+Nguồn: [đặc tả kỹ thuật đầy đủ DE](superpowers/specs/dac-ta-ky-thuat-va-kiem-thu-acq-pos-atm-day-du-de.docx),
+§2.6, BR-05/13 và DB-01. Mô hình 15 thực thể được ánh xạ vào backend hiện có;
+V1–V12 giữ nguyên, thay đổi schema bằng migration bổ sung.
+
+| Thực thể trong đặc tả | Nơi lưu hiện tại / phần còn lại |
+|---|---|
+| actors | `app_users`; `requested_by` và các FK actor |
+| merchants | `merchants`; thông tin lúc tiếp nhận giữ trong snapshot |
+| terminals | `terminals`; POS/ATM, acceptor và defaults hiện có; capabilities đầy đủ thuộc task danh mục |
+| test_card_refs | `test_profiles` giữ alias/reference đã che; `card_inputs` là nguồn được chuẩn bị theo owner/context; hợp đồng provider còn cần mở rộng |
+| connection_configs | `connection_profiles`, `connection_versions`, `message_template_versions`, `reversal_policy_versions` và binding hiện hành |
+| executions | `transaction_executions` với snapshot bất biến, số tiền `bigint` nullable, thời gian `timestamptz` và `version` |
+| submissions | `requested_by`, `idempotency_key`, `request_hash`, `id` trên execution; UNIQUE(actor,key); `closed_submission_keys` giữ khóa đã khép |
+| send_attempts | Execution `ACCEPTED` là nghĩa vụ gửi bền vững chưa claim; `send_attempts` ghi lần bắt đầu gửi thực tế, tối đa một lần theo policy hiện có |
+| correlations | `correlation_data`, `execution_references`; V10 có UNIQUE(connection version, verification key), nghiêm hơn chỉ khóa đang active |
+| messages | `messages` bất biến; `message_processing_events` ghi liên kết/áp dụng/trùng/mâu thuẫn nối tiếp |
+| events | `transaction_events` bất biến |
+| balance_observations | `balance_observations`; quality trong event `BALANCE_DATA_EVALUATED`; V13 bảo vệ nguồn phản hồi |
+| statement_items | Chưa có; schema/parser Mini Statement thuộc Task 15, chưa quảng bá là nghiệp vụ đã hỗ trợ |
+| reversal_links | `original_execution_id`, reason, policy version, outcome của child; UNIQUE(original) theo policy MVP, không tạo bảng liên kết trùng nghĩa |
+| audit_events | `admin_audit_events` và event thao tác nghiệp vụ có actor |
+
+`ExecutionService.create`/`reverse` là ranh giới tiếp nhận hiện có thay cho một wrapper
+`persistAccepted` mới: khóa actor/key, lưu snapshot và event ACCEPTED trong cùng transaction.
+Sau commit, `ExecutionRepository.nextRetail` tìm nghĩa vụ `ACCEPTED` bằng `FOR UPDATE SKIP LOCKED`
+(tên lịch sử của phương thức; truy vấn dùng chung các nghiệp vụ). `start` chuyển sang SENDING,
+tăng `version` và ghi attempt trong transaction trước socket I/O. Nếu chưa commit tiếp nhận
+thì worker khác không thấy nghĩa vụ; rollback không để lại execution, intent hoặc event.
+Phục hồi các lần đã bắt đầu gửi chuyển sang trạng thái chưa chắc chắn, không tự gửi lại.
+Claim nhiều instance và session READY là phần lifecycle/transport tiếp theo.
+
+V13 kiểm tra observation thuộc Balance approved, có bản tin INBOUND/VALID đúng môi trường và
+connection version, cùng execution hoặc bản tin ban đầu chưa ghép đã có event APPLIED đúng execution.
+Constraint được hoãn đến commit để observation và APPLIED có thể được ghi theo hai thứ tự
+trong cùng transaction; vi phạm rollback toàn bộ transaction. Migration kiểm tra cả lịch sử cũ
+và dừng nếu chưa nhất quán, không sửa hoặc xóa lịch sử để vượt ràng buộc.
+Các FK lịch sử không cascade; trigger snapshot/history và revision V1 tiếp tục được dùng.
+
+`SchemaTest` dùng PostgreSQL 17/Testcontainers để kiểm tra tiếp nhận nguyên tử, rollback,
+queue claim/attempt, snapshot/history, revision, nguồn số dư và nâng cấp từ V12.
+
 ## 1. Mục tiêu và quyết định
 - Một database cho một backend ACQ; chưa tách microservice.
 - Retail, Cash, Balance Inquiry và Reversal cùng bảng transaction_executions.

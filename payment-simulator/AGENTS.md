@@ -14,6 +14,6 @@
 - Không xuất raw PAN/PIN/track data/keys lên UI hoặc log. Inspector chỉ nhận trace đã lọc.
 - Mã MTI/DE3/DE22/DE bắt buộc phải có nguồn đặc tả đúng profile; không dùng ví dụ đề xuất làm tiêu chuẩn.
 - Comment code bằng tiếng Việt, giải thích mục đích và các điểm dễ nhầm.
-- Kiểm tra tương ứng với thay đổi, ghi bằng chứng thực tế vào roadmap; chưa xác minh để checklist trống.
+- Kiểm tra tương ứng với thay đổi, đọc kết quả trực tiếp từ terminal và tóm tắt trong phản hồi; chưa xác minh để checklist trống. Tuân thủ quy định ở AGENTS.md tại root: không tự tạo log, ảnh minh chứng, file evidence hoặc báo cáo phụ.
 - Không sửa migration đã áp dụng; thêm migration mới khi thay schema.
 - Giữ tmp/igo8583-analysis và tmp/test.zip ngoài phạm vi sửa trừ khi người dùng yêu cầu.

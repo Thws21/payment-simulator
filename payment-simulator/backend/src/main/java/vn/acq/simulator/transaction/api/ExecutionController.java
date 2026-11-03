@@ -31,6 +31,15 @@ public class ExecutionController {
         UUID user=user(jwt);
         return service.response(service.owned(service.resolve(user,key),user,false),user);
     }
+    @GetMapping("/submissions/{key}")
+    ResponseEntity<?> submission(@AuthenticationPrincipal Jwt jwt,@PathVariable String key){
+        UUID actor=user(jwt);
+        var row=service.owned(service.resolve(actor,key),actor,false);
+        // Chỉ trả tham chiếu phục hồi; snapshot, số dư và dữ liệu thẻ không thuộc API này.
+        return ResponseEntity.ok().header("Cache-Control","no-store").body(Map.of(
+            "executionId",row.get("id"),"acceptedAt",((java.sql.Timestamp)row.get("accepted_at")).toInstant().toString(),
+            "version",row.get("version")));
+    }
     public record CashOutcome(String cashOutcome){}
     @PostMapping("/executions/{id}/cash-outcome")
     Map<String,Object> cash(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id,@RequestBody CashOutcome request){

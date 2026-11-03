@@ -26,7 +26,7 @@ x-integration-contract:
     Cấu hình ngoài hệ thống mặc định disabled và BLOCKED; không thay binding lab trong DB.
   existing-api-mapping:
     catalog: [/catalog, /master-data/profiles, /master-data/terminals, /master-data/card-options]
-    submissions: [/executions, /executions/resolve, /executions/close-submission]
+    submissions: [/executions, '/submissions/{key}', /executions/resolve, /executions/close-submission]
     cash-result: /executions/{id}/cash-outcome
     reversals: /executions/{id}/reversals
     connections: /admin/integration-contract
@@ -1061,6 +1061,56 @@ paths:
           description: Idempotency-Key không hợp lệ
         '401':
           description: Chưa đăng nhập
+  /submissions/{key}:
+    get:
+      tags: [Mobile - Executions]
+      operationId: getSubmission
+      x-implementation-status: implemented-slice1
+      summary: Tra cứu tham chiếu tiếp nhận bằng key của actor hiện hành
+      description: >-
+        Chỉ đọc, kiểm tra actor còn active trong DB và luôn giới hạn theo actor + key,
+        kể cả ADMIN. Trả tham chiếu tối thiểu để tiếp tục GET /executions/{id}; không trả
+        request snapshot, số dư hoặc dữ liệu thẻ. Không tạo/khép key, tạo execution,
+        send attempt, journal hoặc gửi lại ISO. 404 chỉ là chưa tìm thấy tại thời điểm đọc,
+        không chứng minh chưa gửi; client giữ key và không tự POST lại hoặc tạo key mới để dò.
+        Key hiện được giữ không thời hạn; chưa áp dụng xóa theo retry window khi chưa chốt policy.
+        POST /executions/resolve vẫn giữ hợp đồng tương thích hiện có.
+      parameters:
+        - name: key
+          in: path
+          required: true
+          description: Cùng UUID Idempotency-Key đã dùng khi xác nhận; chấp nhận chữ hoa/thường.
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Tham chiếu execution đã tiếp nhận của actor
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionReference'
+        '400':
+          description: INVALID_IDEMPOTENCY_KEY — key không phải UUID hợp lệ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '401':
+          description: Chưa xác thực hoặc USER_DISABLED — actor không còn active trong DB
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '404':
+          description: SUBMISSION_NOT_FOUND_YET — chưa tìm thấy key thuộc actor; không tạo hoặc khép key
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '410':
+          description: SUBMISSION_CLOSED — key của actor đã được khép bởi thao tác ghi riêng
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
   /executions/resolve:
     post:
       tags:
@@ -4000,6 +4050,24 @@ components:
               type: string
               maxLength: 500
               nullable: true
+    SubmissionReference:
+      type: object
+      additionalProperties: false
+      required: [executionId, acceptedAt, version]
+      properties:
+        executionId:
+          type: string
+          format: uuid
+          description: ID execution đã được commit; dùng cho GET /executions/{id}.
+        acceptedAt:
+          type: string
+          format: date-time
+          description: Thời điểm tiếp nhận bất biến từ server.
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Revision đơn điệu của execution do server quản lý, cùng trường version ở ExecutionResponse; tăng khi hàng execution thay đổi.
     ExecutionResponse:
       type: object
       required:

@@ -56,7 +56,7 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
                 if(!rows.isEmpty()){
                     var row=rows.getFirst();
                     profiles.add(Map.of("id",row.get("id"),"displayName",row.get("display_name"),
-                        "maskedIdentifier",row.get("masked_identifier"),"captureModes",List.of("MAGSTRIPE_FIXTURE")));
+                        "maskedIdentifier",maskedIdentifier(row.get("masked_identifier")),"captureModes",List.of("MAGSTRIPE_FIXTURE")));
                 }
             }
             return Map.<String,Object>of("captureModes",List.of(
@@ -73,6 +73,12 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
     }
     private Map<String,Object> choice(String code,String label,boolean allowed,String reason) {
         return Map.of("code",code,"label",label,"allowed",allowed,"reason",reason);
+    }
+    // Chỉ công bố tối đa bốn số cuối, kể cả khi dữ liệu danh mục bị nhập nhầm PAN rõ.
+    public static String maskedIdentifier(Object value){
+        String identifier=Objects.toString(value,"");
+        var suffix=java.util.regex.Pattern.compile("([0-9]{4})$").matcher(identifier);
+        return suffix.find()?"****"+suffix.group(1):"****";
     }
     private String connector(String type){
         var rows=db.queryForList("SELECT c.settings->>'connector' AS connector FROM active_configuration_bindings b JOIN connection_versions c ON c.id=b.connection_version_id WHERE b.environment='MOCK' AND b.transaction_type=?",type);

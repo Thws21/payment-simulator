@@ -25,7 +25,7 @@ x-integration-contract:
     READY không xác minh socket, sign-on, provider hoặc tương thích NAPAS/WAY4.
     Cấu hình ngoài hệ thống mặc định disabled và BLOCKED; không thay binding lab trong DB.
   existing-api-mapping:
-    catalog: [/master-data/profiles, /master-data/terminals, /master-data/card-options]
+    catalog: [/catalog, /master-data/profiles, /master-data/terminals, /master-data/card-options]
     submissions: [/executions, /executions/resolve, /executions/close-submission]
     cash-result: /executions/{id}/cash-outcome
     reversals: /executions/{id}/reversals
@@ -35,6 +35,44 @@ x-integration-contract:
     sẽ được chuyển đổi cùng consumer trong task tương ứng; API hiện dùng executionId UUID,
     version integer và amountMinor chuỗi integer. Không đổi wire API trong bootstrap.
 paths:
+  /catalog:
+    get:
+      tags: [Catalog]
+      x-implementation-status: implemented-mock-lab-catalog
+      operationId: getCatalog
+      summary: Danh mục đã lọc và capability theo thiết bị cho actor còn active
+      description: >-
+        Chỉ đọc, không tạo execution hoặc gửi ISO. ADMIN và TESTER nhận cùng dữ liệu thẻ đã che;
+        thu ngân/khách trên cùng trang demo không phải hai phiên bảo mật riêng.
+        terminalIds/cardIds của từng capability giới hạn lựa chọn phù hợp profile hiện hành.
+        available=true chỉ xác nhận đường gửi mock/lab đã cấu hình với nguồn dữ liệu phù hợp,
+        không xác nhận socket/session/Issuer online hoặc tích hợp ngân hàng thật.
+        WAY4 vẫn EXTERNAL_BLOCKED dù báo cáo metadata integration-contract có thể READY.
+        Mini chưa triển khai; Reversal cần eligibility của execution gốc. Không trả credential/provider
+        secrets, settings, PAN rõ, track, PIN, PIN block, keys hoặc số dư.
+      parameters:
+        - name: environment
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [MOCK, WAY4]
+      responses:
+        '200':
+          description: Danh mục hiện hành; capability không khả dụng luôn có reasonCode và reason
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: [no-store]
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogView'
+        '400':
+          description: Thiếu hoặc sai environment
+        '401':
+          description: Chưa xác thực hoặc actor không còn active
   /admin/integration-contract:
     get:
       tags: [Integration Contract]
@@ -3407,6 +3445,152 @@ components:
                 type: string
                 format: date-time
   schemas:
+    CatalogView:
+      type: object
+      additionalProperties: false
+      required: [environment, mode, notice, terminals, cards, currencies, capabilities]
+      properties:
+        environment:
+          type: string
+          enum: [MOCK, WAY4]
+        mode:
+          type: string
+          enum: [MOCK_LAB, EXTERNAL_BLOCKED]
+        notice:
+          type: string
+          description: Nhãn môi trường và giới hạn mock/lab hoặc lý do chưa có tích hợp ngoài hệ thống.
+        terminals:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogTerminal'
+        cards:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogCard'
+        currencies:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogCurrency'
+        capabilities:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogCapability'
+    CatalogCard:
+      type: object
+      additionalProperties: false
+      required: [id, code, displayName, maskedIdentifier]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: sourceProfileId tham chiếu hồ sơ thử; provider credential_ref không được công bố.
+        code:
+          type: string
+        displayName:
+          type: string
+          description: Alias thẻ thử.
+        maskedIdentifier:
+          type: string
+          pattern: '^\*{4}([0-9]{4})?$'
+          description: Tối đa bốn số cuối, luôn có dấu che; không tin trực tiếp giá trị hiển thị lưu trong DB.
+    CatalogTerminal:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, communicationCode, terminalType, merchantId, merchantCode, merchantName, merchantCommunicationCode, operatorName, acceptorCommunicationCode]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        communicationCode:
+          type: string
+          description: Tham chiếu TID cấu hình; tương thích profile được giới hạn bởi capability.terminalIds.
+        terminalType:
+          type: string
+          enum: [POS, ATM]
+        merchantId:
+          type: string
+          format: uuid
+          nullable: true
+        merchantCode:
+          type: string
+          nullable: true
+        merchantName:
+          type: string
+          nullable: true
+        merchantCommunicationCode:
+          type: string
+          nullable: true
+          description: MID của merchant POS; null với ATM không gắn merchant.
+        operatorName:
+          type: string
+          nullable: true
+        acceptorCommunicationCode:
+          type: string
+          nullable: true
+          description: Tham chiếu acceptor ATM nếu được cấu hình.
+    CatalogCurrency:
+      type: object
+      additionalProperties: false
+      required: [code, minorUnits]
+      properties:
+        code:
+          type: string
+          enum: [VND]
+          description: Chỉ currency mà submission hiện hỗ trợ.
+        minorUnits:
+          type: integer
+          minimum: 0
+          maximum: 4
+          description: Exponent đọc từ currencies.minor_units; không suy từ định dạng tiền trên UI.
+    CatalogCapability:
+      type: object
+      additionalProperties: false
+      required: [transactionType, terminalType, terminalIds, cardIds, amountRequired, currency, securityMode, available, reasonCode, reason]
+      properties:
+        transactionType:
+          type: string
+          enum: [RETAIL, CASH, BALANCE_INQUIRY, MINI_STATEMENT, REVERSAL]
+        terminalType:
+          type: string
+          enum: [POS, ATM]
+        terminalIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: ID terminal tương thích; vẫn phải kiểm tra available trước khi chọn/gửi.
+        cardIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: ID trong cards phù hợp nguồn. ISO lab chỉ gồm fixture có provider hiện hành, không gồm nguồn JSON legacy.
+        amountRequired:
+          type: boolean
+          description: true cho Retail/Cash; Balance/Mini không nhập amount. Reversal lấy từ execution gốc.
+        currency:
+          type: string
+          enum: [VND]
+        securityMode:
+          type: string
+          enum: [UNAVAILABLE, NO_PIN_MOCK_ONLY, NO_PIN_NO_MAC_LAB]
+          description: Không cho nhập PIN thật. Profile ISO thiếu xác nhận NO_PIN/không MAC bị chặn với SECURITY_PROVIDER_REQUIRED.
+        sourceMode:
+          type: string
+          enum: [TEST_PROFILE, MAGSTRIPE_FIXTURE]
+          description: Chỉ có khi available=true; MAGSTRIPE_FIXTURE dùng card-inputs để chuẩn bị nguồn trước xác nhận execution.
+        available:
+          type: boolean
+        reasonCode:
+          type: string
+          enum: [MOCK_LAB_ONLY, EXTERNAL_INTEGRATION_UNAVAILABLE, NOT_IMPLEMENTED, ORIGINAL_EXECUTION_REQUIRED, CONFIGURATION_MISSING, PROFILE_UNSUPPORTED, SECURITY_PROVIDER_REQUIRED, TERMINAL_UNAVAILABLE, CARD_SOURCE_UNAVAILABLE]
+        reason:
+          type: string
+          description: Lý do hoặc giới hạn hiển thị cho người dùng; không chứa giá trị cấu hình nhạy cảm.
     IntegrationContractReport:
       type: object
       additionalProperties: false

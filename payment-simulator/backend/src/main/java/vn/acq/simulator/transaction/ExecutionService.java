@@ -17,9 +17,10 @@ public class ExecutionService {
     private final vn.acq.simulator.transaction.port.CardInputResolver cardInputs;
     private final List<vn.acq.simulator.transaction.port.SubmissionValidator> validators;
     private final vn.acq.simulator.transaction.port.ReversalRules reversalRules;
-    public ExecutionService(ExecutionRepository repository, ExecutionJournal journal, ExecutionSnapshotBuilder snapshots, TransactionTemplate tx, IdempotencyService keys, List<vn.acq.simulator.transaction.port.SubmissionValidator> validators, vn.acq.simulator.auth.CurrentUserService users, vn.acq.simulator.transaction.port.CardInputResolver cardInputs, vn.acq.simulator.transaction.port.ReversalRules reversalRules) {
+    private final vn.acq.simulator.security.AccessPolicy access;
+    public ExecutionService(ExecutionRepository repository, ExecutionJournal journal, ExecutionSnapshotBuilder snapshots, TransactionTemplate tx, IdempotencyService keys, List<vn.acq.simulator.transaction.port.SubmissionValidator> validators, vn.acq.simulator.auth.CurrentUserService users, vn.acq.simulator.transaction.port.CardInputResolver cardInputs, vn.acq.simulator.transaction.port.ReversalRules reversalRules, vn.acq.simulator.security.AccessPolicy access) {
         this.repository=repository; this.journal=journal; this.snapshots=snapshots; this.tx=tx; this.keys=keys; this.validators=List.copyOf(validators); this.users=users;this.cardInputs=cardInputs;
-        this.reversalRules=reversalRules;
+        this.reversalRules=reversalRules;this.access=access;
     }
     public record Create(String environment, String transactionType, UUID sourceProfileId, UUID terminalId,
                          String amountMinor, String currency, String sourceInputMethod, String note, UUID cardInputId,String mockScenario) {
@@ -191,8 +192,9 @@ public class ExecutionService {
         return (UUID)rows.getFirst().get("id");
     }
     public Map<String,Object> owned(UUID id,UUID user,boolean admin) {
-        var rows=repository.owned(id,user,admin);
+        var rows=repository.owned(id,user,admin&&access.canReadAll(user));
         if(rows.isEmpty()) throw new ApiException(404,"EXECUTION_NOT_FOUND","Không tìm thấy giao dịch");
+        access.authorize(user,rows.getFirst(),vn.acq.simulator.security.AccessPolicy.Action.READ);
         return rows.getFirst();
     }
     public Map<String,Object> response(Map<String,Object> row) {return response(row,(UUID)row.get("requested_by"));}
@@ -225,6 +227,8 @@ public class ExecutionService {
         return out;
     }
     public Map<String,Object> history(UUID user, boolean admin,String environment,String type,int page,int size){
+        // Claim JWT có thể còn ADMIN sau khi hạ quyền; quyền hiện hành lấy từ DB.
+        admin=access.canReadAll(user)&&admin;
         if(page<0 || size<1 || size>100 || (environment!=null && !Set.of("MOCK","WAY4").contains(environment))
             || (type!=null && !Set.of("RETAIL","CASH","BALANCE_INQUIRY","REVERSAL").contains(type)))
             throw new ApiException(400,"INVALID_FILTER","Bộ lọc hoặc phân trang không hợp lệ");

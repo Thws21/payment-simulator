@@ -259,4 +259,41 @@ class NetworkSessionTest {
             assertThat(lab.session.lastNetworkResponseCode()).isEqualTo("D1");
         }
     }
+    private static ScheduledThreadPoolExecutor deadlineScheduler(NetworkSession session)throws Exception{
+        var field=NetworkSession.class.getDeclaredField("timer");field.setAccessible(true);
+        assertThat(field.get(session)).as("deadline queue must be observable for the bounded-retention regression")
+            .isInstanceOf(ScheduledThreadPoolExecutor.class);
+        return (ScheduledThreadPoolExecutor)field.get(session);
+    }
+    @ParameterizedTest @ValueSource(strings={"D0","D1"})
+    void cancelledManagementDeadlinesDoNotAccumulateAcrossResponsesReconnectAndClose(String rc)throws Exception{
+        try(var lab=new Lab(false,SecurityProvider.unavailable(),NONE,Integer.MAX_VALUE)){
+            var scheduler=deadlineScheduler(lab.session);
+            for(int generation=0;generation<3;generation++){
+                for(int index=0;index<4;index++){
+                    String stan=String.format(Locale.ROOT,"%06d",generation*10+index);
+                    var fields=new TreeMap<>(request("001").fields());fields.put(11,new IsoMessage.Text(stan));
+                    lab.send(new IsoMessage("0800",fields,true));
+                    assertThat(scheduler.getQueue()).as("one live management deadline").hasSize(1);
+                    assertThat(lab.session.sendManagement(request("301")).state()).isEqualTo(TcpConnectionManager.WriteState.NOT_SENT);
+                    assertThat(scheduler.getQueue()).as("rejected admission adds no deadline").hasSize(1);
+                    lab.reply(response(stan,rc,"001"));
+                    await(()->lab.session.lastManagementCode().equals(rc.equals("D0")?"DEMONSTRATION_NETWORK_ACCEPTED":"DEMONSTRATION_NETWORK_REJECTED"));
+                    assertThat(scheduler.getQueue()).as("completed response removes its cancelled long deadline").isEmpty();
+                }
+                lab.send(request("301"));
+                assertThat(scheduler.getQueue()).hasSize(1);
+                lab.peer.close();
+                await(()->scheduler.getQueue().isEmpty());
+                lab.peer=lab.server.accept();lab.peer.setSoTimeout(3000);
+                await(()->lab.session.demonstrationReadiness().established());
+                assertThat(scheduler.getQueue()).as("new generation keeps no old deadlines").isEmpty();
+            }
+            lab.send(request("001"));assertThat(scheduler.getQueue()).hasSize(1);
+            lab.session.close();
+            assertThat(scheduler.getQueue()).as("close removes the last pending deadline").isEmpty();
+            assertThat(scheduler.isShutdown()).isTrue();
+            assertThat(scheduler.awaitTermination(3,TimeUnit.SECONDS)).isTrue();
+        }
+    }
 }

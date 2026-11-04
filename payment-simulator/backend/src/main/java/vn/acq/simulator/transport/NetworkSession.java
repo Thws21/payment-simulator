@@ -32,7 +32,7 @@ public final class NetworkSession implements AutoCloseable {
     }
     private final TcpConnectionManager transport;
     private final IsoCodec codec=new IsoCodec();
-    private final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledThreadPoolExecutor timer=new ScheduledThreadPoolExecutor(1);
     private final DemonstrationPolicy policy;
     private final SecurityProvider security;
     private final int responseMillis;
@@ -61,6 +61,8 @@ public final class NetworkSession implements AutoCloseable {
         if(!(timeout instanceof Number n)||n.doubleValue()!=n.longValue()||n.longValue()<1||n.longValue()>Integer.MAX_VALUE)
             throw new IllegalArgumentException("INVALID_NETWORK_RESPONSE_TIMEOUT");
         responseMillis=((Number)timeout).intValue();
+        // Hủy deadline phải bỏ ngay phần tử trong queue, kể cả khi socket đã sang thế hệ mới.
+        timer.setRemoveOnCancelPolicy(true);
         transport=new TcpConnectionManager(settings,(body,at)->{},()->{},InetAddress::getByName,new TcpConnectionManager.ConnectionEvents(){
             public void established(long current){connected(current);}
             public void received(long current,byte[] body,Instant at){onBody(current,body,at);}

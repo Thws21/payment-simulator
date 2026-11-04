@@ -18,25 +18,21 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
     private final ExecutionTransport transport;
     private final TransactionLifecycle lifecycle;
     private final RetailHandler retail;
+    private final RecoveryWorker recovery;
+    private final DeadlineService deadlines;
     private final boolean enabled;
     private volatile boolean ready=false;
     public ExecutionWorker(ExecutionRepository repository,TransactionTemplate tx,ExecutionJournal journal,ExecutionTransport transport,
-                           @Value("${acq.worker-enabled:true}") boolean enabled,TransactionLifecycle lifecycle,RetailHandler retail){
+                           @Value("${acq.worker-enabled:true}") boolean enabled,TransactionLifecycle lifecycle,RetailHandler retail,RecoveryWorker recovery,DeadlineService deadlines){
         this.repository=repository;this.tx=tx;this.journal=journal;this.transport=transport;this.enabled=enabled;
         this.lifecycle=lifecycle;
         this.retail=retail;
+        this.recovery=recovery;this.deadlines=deadlines;
     }
     @EventListener(ApplicationReadyEvent.class)
-    public void recover(){
+    public synchronized void recover(){
         // Chỉ chạy một instance trong Slice 1. Không phát lại lần đang gửi khi tiến trình cũ chết.
-        tx.executeWithoutResult(s->{
-            var interrupted=repository.interrupted();
-            for(var row:interrupted){
-                UUID id=(UUID)row.get("id");
-                repository.uncertain(id);
-                journal.event(id,"RECOVERY_SENT_UNKNOWN",Map.of("reason","Không phát lại khi khởi động lại"));
-            }
-        });
+        recovery.recoverPending(java.time.Instant.now());
         for(var row:repository.persistentConnections()){
             transport.connect((UUID)row.get("id"),object(row.get("settings")),this);
         }
@@ -49,9 +45,10 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
     }
     // Một bước lifecycle dùng chung; kiểm thử gọi trực tiếp khi tắt scheduler worker.
     public synchronized void processNext(){
-        expire();
-        UUID id=claim();
-        if(id==null)return;
+        deadlines.expireDue(java.time.Instant.now());
+        var claim=claimWork();
+        if(claim==null)return;
+        UUID id=claim.id();
         try {
             // Dùng phiên bản cấu hình của execution, không đọc lại binding đang active.
             var row=repository.configured(id,false);
@@ -59,15 +56,15 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
             if(transport.persistent(settings)){
                 UUID version=(UUID)row.get("connection_version_id");
                 transport.connect(version,settings,this);
-                transport.send(version,settings,object(row.get("correlation_data")),()->starting(id),()->written(id));
+                transport.send(version,settings,object(row.get("correlation_data")),()->starting(id,claim.token()),()->written(id,claim.token()));
                 return;
             }
-            var response=transport.exchange(settings,object(row.get("correlation_data")),()->written(id));
+            var response=transport.exchange(settings,object(row.get("correlation_data")),()->written(id,null));
             complete(id,response);
         } catch(ExecutionTransport.Failure e) {
-            fail(id,e.notSent,e.code);
+            fail(id,claim.token(),e.notSent,e.code);
         } catch(Exception e) {
-            fail(id,false,"PROCESSING_UNCERTAIN");
+            fail(id,claim.token(),false,"PROCESSING_UNCERTAIN");
         }
     }
     @Scheduled(fixedDelay=1000)
@@ -79,10 +76,10 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
     @jakarta.annotation.PreDestroy
     public synchronized void stop(){ ready=false; }
 
-    private void starting(UUID id){
+    private void starting(UUID id,UUID token){
         tx.executeWithoutResult(s->{
             var row=repository.configured(id,true);
-            if(!"ACCEPTED".equals(row.get("delivery_status")))throw new IllegalStateException("ALREADY_STARTED");
+            if(!"ACCEPTED".equals(row.get("delivery_status"))||!repository.ownsDispatch(id,token))throw new IllegalStateException("STALE_DISPATCH_CLAIM");
             int timeout=((Number)object(row.get("settings")).getOrDefault("responseTimeoutMs",3000)).intValue();
             repository.start(id,timeout,true);
             journal.outbound((UUID)row.get("connection_version_id"),id,transport.outboundTrace(object(row.get("correlation_data"))));
@@ -105,7 +102,9 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
         });
     }
 
-    public UUID claim(){
+    private record Claim(UUID id,UUID token){}
+    public UUID claim(){var claim=claimWork();return claim==null?null:claim.id();}
+    private Claim claimWork(){
         return tx.execute(s->{
             var rows=repository.nextRetail();
             if(rows.isEmpty())return null;
@@ -148,11 +147,11 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
                 repository.saveCorrelation(id,journal.encode(outbound));
             }
             // Nhánh lâu dài chỉ bắt đầu deadline sau connect, ngay trước khi ghi frame.
-            if(transport.persistent(settings))return id;
+            if(transport.persistent(settings))return new Claim(id,repository.reserveDispatch(id));
             repository.start(id,isTcp?((Number)settings.get("timeoutMs")).intValue()*2:((Number)settings.getOrDefault("timeoutMs",5000)).intValue(),false);
             journal.event(id,"SENDING",Map.of("connector",settings.get("connector")));
             journal.outbound((UUID)e.get("connection_version_id"),id,transport.outboundTrace(outbound));
-            return id;
+            return new Claim(id,null);
         });
     }
     public void complete(UUID id,Map<String,Object> response){
@@ -161,33 +160,29 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
     @SuppressWarnings("unchecked")
     private Map<String,Object> object(Object value){return (Map<String,Object>)journal.decode(value);}
 
-    private void written(UUID id){
+    private void written(UUID id,UUID token){
         tx.executeWithoutResult(s->{
             var locked=repository.lock(id);
+            if(token!=null&&!repository.ownsDispatch(id,token))return;
             boolean waiting="SENDING".equals(locked.get("delivery_status"));
             if(waiting)repository.waiting(id);
             repository.writeCompleted(id);
+            repository.releaseDispatch(id);
             journal.event(id,waiting?"WAITING_RESPONSE":"WRITE_COMPLETED",Map.of("reason","Đã ghi frame TCP"));
         });
     }
-    private void fail(UUID id,boolean notSent,String code){
+    private void fail(UUID id,UUID token,boolean notSent,String code){
         tx.executeWithoutResult(s->{
             var current=repository.lock(id);
-            if(!Set.of("ACCEPTED","SENDING","WAITING_RESPONSE").contains(current.get("delivery_status")))return;
+            if(token!=null&&!repository.ownsDispatch(id,token))return;
+            if(!Set.of("ACCEPTED","SENDING","WAITING_RESPONSE").contains(current.get("delivery_status"))){repository.releaseDispatch(id);return;}
+            // Callback cũ không được hủy quyền chuẩn bị của lần claim mới sau recovery.
+            if("ACCEPTED".equals(current.get("delivery_status"))&&!repository.ownsDispatch(id,token))return;
             boolean definitelyNotSent=notSent||"ACCEPTED".equals(current.get("delivery_status"));
             String status=definitelyNotSent?"FAILED_NOT_SENT":Set.of("TCP_RESPONSE_TIMEOUT","MOCK_RESPONSE_TIMEOUT").contains(code)?"TIMED_OUT":"SENT_UNKNOWN";
             repository.fail(id,status,definitelyNotSent,code);
+            repository.releaseDispatch(id);
             journal.event(id,status,Map.of("errorCode",code,"automaticRetry",false));
-        });
-    }
-    private void expire(){
-        tx.executeWithoutResult(s->{
-            var rows=repository.expiredRetail();
-            for(var row:rows){
-                UUID id=(UUID)row.get("id");
-                repository.timedOut(id);
-                journal.event(id,"TIMED_OUT",Map.of("reason","Hết thời gian chờ tại ACQ"));
-            }
         });
     }
 }

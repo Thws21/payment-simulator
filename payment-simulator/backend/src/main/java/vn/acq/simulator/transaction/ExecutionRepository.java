@@ -103,7 +103,19 @@ public class ExecutionRepository {
         SELECT id FROM transaction_executions WHERE environment='MOCK'
         AND delivery_status IN ('SENDING','WAITING_RESPONSE') FOR UPDATE
         """);}
-    public void uncertain(UUID id){db.update("UPDATE transaction_executions SET delivery_status='SENT_UNKNOWN',review_status='REQUIRED' WHERE id=?",id);}
+    public void uncertain(UUID id){
+        db.update("UPDATE transaction_executions SET delivery_status='SENT_UNKNOWN',review_status='REQUIRED' WHERE id=?",id);
+        // Giữ bằng chứng ghi hoàn tất nếu đã có; chỉ chốt lần ghi còn dang dở.
+        db.update("UPDATE send_attempts SET result='SENT_UNKNOWN',finished_at=clock_timestamp(),error_code=coalesce(error_code,'IO_UNCERTAIN') WHERE execution_id=? AND result='STARTED'",id);
+    }
+    public UUID reserveDispatch(UUID id){UUID token=UUID.randomUUID();db.update("INSERT INTO execution_dispatch_claims(execution_id,token) VALUES (?,?)",id,token);return token;}
+    public boolean ownsDispatch(UUID id,UUID token){return token!=null&&Boolean.TRUE.equals(db.queryForObject("SELECT EXISTS(SELECT 1 FROM execution_dispatch_claims WHERE execution_id=? AND token=?)",Boolean.class,id,token));}
+    public void releaseDispatch(UUID id){db.update("DELETE FROM execution_dispatch_claims WHERE execution_id=?",id);}
+    public List<Map<String,Object>> unattemptedClaims(){return db.queryForList("""
+        SELECT e.id FROM transaction_executions e JOIN execution_dispatch_claims c ON c.execution_id=e.id
+        WHERE e.delivery_status='ACCEPTED' AND e.send_started_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM send_attempts a WHERE a.execution_id=e.id) FOR UPDATE OF e
+        """);}
     public List<Map<String,Object>> persistentConnections(){return db.queryForList("""
         SELECT c.id,c.settings FROM connection_versions c WHERE c.settings->>'persistent'='true'
         AND (EXISTS(SELECT 1 FROM active_configuration_bindings b WHERE b.connection_version_id=c.id)
@@ -129,7 +141,9 @@ public class ExecutionRepository {
     public List<Map<String,Object>> sending(UUID version){return db.queryForList("SELECT id FROM transaction_executions WHERE connection_version_id=? AND delivery_status IN ('SENDING','WAITING_RESPONSE') FOR UPDATE",version);}
     public List<Map<String,Object>> nextRetail(){return db.queryForList("""
         SELECT e.*,cv.settings FROM transaction_executions e JOIN connection_versions cv ON cv.id=e.connection_version_id
-        WHERE e.environment='MOCK' AND e.delivery_status='ACCEPTED'
+        WHERE e.environment='MOCK' AND e.delivery_status='ACCEPTED' AND e.send_started_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM execution_dispatch_claims c WHERE c.execution_id=e.id)
+        AND NOT EXISTS(SELECT 1 FROM send_attempts a WHERE a.execution_id=e.id)
         ORDER BY e.accepted_at LIMIT 1 FOR UPDATE OF e SKIP LOCKED
         """);}
     public boolean available(Map<String,Object> execution){
@@ -185,9 +199,9 @@ public class ExecutionRepository {
             finished_at=now(),error_code=? WHERE execution_id=?
             """,notSent?"FAILED_NOT_SENT":"SENT_UNKNOWN",code,id);
     }
-    public List<Map<String,Object>> expiredRetail(){return db.queryForList("""
+    public List<Map<String,Object>> expiredRetail(Instant now){return db.queryForList("""
         SELECT id FROM transaction_executions WHERE environment='MOCK'
-        AND delivery_status IN ('SENDING','WAITING_RESPONSE','SENT_UNKNOWN') AND response_deadline_at<? FOR UPDATE SKIP LOCKED
-        """,Timestamp.from(Instant.now()));}
+        AND delivery_status IN ('SENDING','WAITING_RESPONSE','SENT_UNKNOWN') AND response_deadline_at<=? FOR UPDATE SKIP LOCKED
+        """,Timestamp.from(now));}
     public void timedOut(UUID id){db.update("UPDATE transaction_executions SET delivery_status='TIMED_OUT',timed_out_at=response_deadline_at WHERE id=?",id);}
 }

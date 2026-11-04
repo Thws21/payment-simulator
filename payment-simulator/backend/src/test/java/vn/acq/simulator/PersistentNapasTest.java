@@ -28,7 +28,7 @@ class PersistentNapasTest {
         try(var server=new ServerSocket(0);var manager=new PersistentNapasConnection();var peer=Executors.newSingleThreadExecutor()){
             UUID version=UUID.randomUUID();var lost=new CountDownLatch(1);var reconnected=new CountDownLatch(1);
             var sendNew=new CountDownLatch(1);var received=new LinkedBlockingQueue<byte[]>();
-            manager.register(version,Map.of("host","127.0.0.1","port",server.getLocalPort(),"writeTimeoutMs",100),
+            manager.register(version,Map.of("host","127.0.0.1","port",server.getLocalPort(),"writeTimeoutMs",100,"readTimeoutMs",10000),
                 (body,at)->received.add(body),lost::countDown);
             var request=NapasCodecTest.message(NapasCodecTest.vectors().get(0));
             var task=peer.submit(()->{
@@ -38,13 +38,15 @@ class PersistentNapasTest {
                     assertThatThrownBy(()->second.getInputStream().read()).isInstanceOf(SocketTimeoutException.class);
                     reconnected.countDown();sendNew.await(5,TimeUnit.SECONDS);
                     // Không đọc payload để tạo ghi bị nghẽn và kiểm tra watchdog.
-                    Thread.sleep(500);
+                    Thread.sleep(1500);
                 }return null;
             });
             manager.send(version,new NapasCodec().encodeFrame(request),()->{},()->{});
             assertThat(lost.await(5,TimeUnit.SECONDS)).isTrue();assertThat(reconnected.await(5,TimeUnit.SECONDS)).isTrue();
             sendNew.countDown();long start=System.nanoTime();
-            assertThatThrownBy(()->manager.send(version,new byte[32*1024*1024],()->{},()->{}))
+            // Nhiều frame hợp lệ làm đầy TCP send buffer; payload quá cỡ nay bị chặn trước I/O.
+            byte[] frame=new byte[10003];Arrays.fill(frame,(byte)'0');frame[0]='9';frame[1]='9';frame[2]='9';frame[3]='9';
+            assertThatThrownBy(()->{for(int i=0;i<10000;i++)manager.send(version,frame,()->{},()->{});})
                 .isInstanceOfSatisfying(vn.acq.simulator.transaction.port.RetailTransport.Failure.class,e->assertThat(e.notSent).isFalse());
             assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start)).isLessThan(2000);
             task.get(5,TimeUnit.SECONDS);

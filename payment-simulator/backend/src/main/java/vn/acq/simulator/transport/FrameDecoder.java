@@ -13,14 +13,15 @@ public final class FrameDecoder {
     private int headerBytes;
     private byte[] body;
     private int bodyBytes;
-    private boolean failed;
+    private CodecException failure;
 
     public FrameDecoder(int maxFrameBytes){
         if(maxFrameBytes<20||maxFrameBytes>9999)throw new IllegalArgumentException("INVALID_FRAME_LIMIT");
         this.maxFrameBytes=maxFrameBytes;
     }
+    /** Caller giao các frame trả về rồi gọi throwIfFailed để báo lỗi ở phần đuôi cùng lượt đọc. */
     public List<byte[]> feed(ByteBuffer input){
-        if(failed)throw new CodecException("FRAME_DECODER_FAILED",0,0);
+        if(failure!=null)throw new CodecException("FRAME_DECODER_FAILED",0,0);
         var frames=new ArrayList<byte[]>();
         try{
             while(input.hasRemaining()){
@@ -40,7 +41,13 @@ public final class FrameDecoder {
                 }
             }
             return frames;
-        }catch(CodecException invalid){failed=true;body=null;throw invalid;}
+        }catch(CodecException invalid){
+            failure=invalid;body=null;
+            // Không làm mất prefix hợp lệ chỉ vì header kế tiếp đến trong cùng TCP read.
+            if(frames.isEmpty())throw invalid;
+            return frames;
+        }
     }
+    public void throwIfFailed(){if(failure!=null)throw failure;}
     public boolean hasPendingFrame(){return headerBytes!=0;}
 }

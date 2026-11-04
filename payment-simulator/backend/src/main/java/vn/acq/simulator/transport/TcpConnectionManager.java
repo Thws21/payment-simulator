@@ -177,6 +177,7 @@ public final class TcpConnectionManager implements AutoCloseable {
                 Instant receivedAt=Instant.now();
                 var frames=decoder.feed(ByteBuffer.wrap(buffer,0,count));
                 for(byte[] body:frames)receive.accept(body,receivedAt);
+                decoder.throwIfFailed();
                 // Deadline tuyệt đối của frame đang dở không gia hạn theo từng byte nhỏ giọt.
                 if(!decoder.hasPendingFrame())deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(idleReadTimeout);
                 else if(!pending||!frames.isEmpty())deadline=now+TimeUnit.MILLISECONDS.toNanos(readTimeout);

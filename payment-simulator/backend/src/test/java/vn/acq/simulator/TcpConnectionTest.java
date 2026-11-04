@@ -6,6 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import static org.assertj.core.api.Assertions.*;
 import vn.acq.simulator.napas.connection.PersistentNapasConnection;
 import vn.acq.simulator.transaction.port.RetailTransport;
@@ -31,6 +33,60 @@ class TcpConnectionTest {
             assertThatThrownBy(()->decoder.feed(ByteBuffer.wrap(header.getBytes(StandardCharsets.US_ASCII)))).isInstanceOf(CodecException.class);
             assertThatThrownBy(()->decoder.feed(ByteBuffer.wrap("002002000000000000000000".getBytes(StandardCharsets.US_ASCII)))).isInstanceOf(CodecException.class);
         }
+    }
+    @ParameterizedTest(name="decoder suffix={0}, split={1}")
+    @CsvSource({"00x0,false","00x0,true","0033,false","0033,true"})
+    void decoderPreservesCompletedPrefixBeforeTerminalFault(String badHeader,boolean split){
+        var decoder=new FrameDecoder(32);var frames=new ArrayList<byte[]>();
+        String valid="002002100000000000000000";
+        var chunks=split?List.of(valid,badHeader+valid):List.of(valid+badHeader+valid);
+        CodecException fault=null;
+        for(String chunk:chunks){
+            try{
+                frames.addAll(decoder.feed(ByteBuffer.wrap(chunk.getBytes(StandardCharsets.US_ASCII))));
+                decoder.throwIfFailed();
+            }catch(CodecException invalid){fault=invalid;break;}
+        }
+        assertThat(frames).as("completed prefix survives independently of feed boundaries").hasSize(1);
+        assertThat(frames.getFirst()).isEqualTo(SECOND);
+        assertThat(fault).isNotNull();
+        assertThat(fault.code).isEqualTo("00x0".equals(badHeader)?"FRAME_HEADER":"FRAME_LENGTH");
+        assertThatThrownBy(()->decoder.feed(ByteBuffer.wrap(valid.getBytes(StandardCharsets.US_ASCII)))).isInstanceOf(CodecException.class);
+    }
+    @ParameterizedTest(name="socket suffix={0}, split={1}")
+    @CsvSource({"00x0,false","00x0,true","0033,false","0033,true"})
+    void readerDeliversCompletedPrefixExactlyOnceBeforeTerminalFault(String badHeader,boolean split)throws Exception{
+        var entered=new CountDownLatch(1);var release=new CountDownLatch(1);var prefix=new CountDownLatch(1);var lost=new CountDownLatch(1);
+        var received=new LinkedBlockingQueue<byte[]>();
+        try(var server=new ServerSocket(0);var manager=new PersistentNapasConnection()){
+            server.setSoTimeout(2000);
+            manager.register(UUID.randomUUID(),settings(server,Map.of("maxFrameBytes",32)),(body,at)->{
+                if(Arrays.equals(body,FIRST)){
+                    entered.countDown();try{release.await(2,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}
+                    return;
+                }
+                received.add(body);if(Arrays.equals(body,SECOND))prefix.countDown();
+            },lost::countDown);
+            try(var socket=server.accept()){
+                // Chặn callback warmup để toàn bộ đoạn coalesced nằm sẵn trong TCP receive buffer.
+                socket.getOutputStream().write("002002000000000000000000".getBytes(StandardCharsets.US_ASCII));
+                assertThat(entered.await(1,TimeUnit.SECONDS)).isTrue();
+                String valid="002002100000000000000000";
+                if(split){
+                    socket.getOutputStream().write(valid.getBytes(StandardCharsets.US_ASCII));release.countDown();
+                    assertThat(prefix.await(1,TimeUnit.SECONDS)).isTrue();
+                    socket.getOutputStream().write((badHeader+valid).getBytes(StandardCharsets.US_ASCII));
+                }else{
+                    socket.getOutputStream().write((valid+badHeader+valid).getBytes(StandardCharsets.US_ASCII));release.countDown();
+                }
+                assertThat(lost.await(1,TimeUnit.SECONDS)).isTrue();
+                assertThat(received.poll()).as("valid response is delivered before terminal framing fault").isEqualTo(SECOND);
+                assertThat(received.poll()).as("terminal framing fault follows the valid response").isEmpty();
+                assertThat(received).as("neither completed prefix nor bytes after fault are replayed").isEmpty();
+                socket.setSoTimeout(500);
+                assertThat(socket.getInputStream().read()).isEqualTo(-1);
+            }finally{release.countDown();}
+        }finally{release.countDown();}
     }
     @Test void readerFeedsFragmentedAndCoalescedFrames()throws Exception{
         var received=new LinkedBlockingQueue<byte[]>();

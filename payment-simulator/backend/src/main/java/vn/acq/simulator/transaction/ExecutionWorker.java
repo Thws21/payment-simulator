@@ -16,13 +16,13 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
     private final TransactionTemplate tx;
     private final ExecutionJournal journal;
     private final ExecutionTransport transport;
-    private final vn.acq.simulator.transaction.port.BalanceResponseReader balances;
+    private final TransactionLifecycle lifecycle;
     private final boolean enabled;
     private volatile boolean ready=false;
     public ExecutionWorker(ExecutionRepository repository,TransactionTemplate tx,ExecutionJournal journal,ExecutionTransport transport,
-                           @Value("${acq.worker-enabled:true}") boolean enabled,vn.acq.simulator.transaction.port.BalanceResponseReader balances){
+                           @Value("${acq.worker-enabled:true}") boolean enabled,TransactionLifecycle lifecycle){
         this.repository=repository;this.tx=tx;this.journal=journal;this.transport=transport;this.enabled=enabled;
-        this.balances=balances;
+        this.lifecycle=lifecycle;
     }
     @EventListener(ApplicationReadyEvent.class)
     public void recover(){
@@ -89,23 +89,7 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
     }
 
     @Override public void receive(UUID version,ExecutionTransport.Incoming incoming){
-        tx.executeWithoutResult(s->{
-            var rows=repository.correlation(version,incoming.correlationKey());
-            UUID id=rows.size()==1?(UUID)rows.getFirst().get("id"):null;
-            String reason=incoming.correlationKey()==null?"INVALID":"UNMATCHED";
-            Map<String,Object> response=null;
-            if(id!=null){
-                var execution=rows.getFirst();
-                if(!Set.of("ACCEPTED","FAILED_NOT_SENT").contains(execution.get("delivery_status"))){
-                    try{response=incoming.validate(object(execution.get("correlation_data")));}
-                    catch(Exception error){reason="INVALID";}
-                }
-            }
-            if(response!=null){complete(id,response,incoming.receivedAt());return;}
-            UUID message=journal.inbound(version,id,incoming.receivedAt(),incoming.trace(),"INVALID".equals(reason)?"INVALID":"VALID");
-            journal.processed(message,id,reason);
-            if(id!=null)journal.event(id,"RESPONSE_"+reason,Map.of("messageId",message));
-        });
+        lifecycle.receive(version,incoming);
     }
 
     @Override public void disconnected(UUID version){
@@ -164,43 +148,7 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
         });
     }
     public void complete(UUID id,Map<String,Object> response){
-        complete(id,response,java.time.Instant.now());
-    }
-    private void complete(UUID id,Map<String,Object> response,java.time.Instant received){
-        tx.executeWithoutResult(s->{
-            var e=repository.lock(id);
-            // DE54 rõ chỉ sống trong bộ nhớ để đọc số dư; journal/API giữ trace đã che.
-            var publicResponse=publicResponse(response);
-            boolean duplicate="RESPONSE_RECEIVED".equals(e.get("delivery_status"));
-            boolean late=received.isAfter(((java.sql.Timestamp)e.get("response_deadline_at")).toInstant());
-            UUID messageId=journal.inbound((UUID)e.get("connection_version_id"),id,received,publicResponse,"VALID");
-            if(duplicate){
-                boolean same=journal.firstAppliedResponse(id).filter(previous->Objects.equals(publicResponse(previous),publicResponse)).isPresent();
-                if(!same)repository.review(id);
-                journal.processed(messageId,id,same?"DUPLICATE":"CONFLICT");
-                journal.event(id,same?"DUPLICATE_RESPONSE":"CONFLICTING_RESPONSE",Map.of("messageId",messageId));return;
-            }
-            repository.applyResponse(id,response,received,late);
-            if("BALANCE_INQUIRY".equals(e.get("transaction_type"))){
-                var result=balances.read(response);
-                for(var balance:result.observations())repository.balance(id,messageId,balance.type(),balance.currency(),balance.amountMinor(),received);
-                journal.event(id,"BALANCE_DATA_EVALUATED",Map.of("status",result.status()));
-            }
-            repository.writeCompleted(id);
-            journal.processed(messageId,id,"APPLIED");
-            if(late&&e.get("timed_out_at")==null)journal.event(id,"TIMED_OUT",Map.of("reason","Phản hồi đến sau deadline"));
-            journal.event(id,late?"LATE_RESPONSE_RECEIVED":"RESPONSE_RECEIVED",publicResponse);
-        });
-    }
-    @SuppressWarnings("unchecked")
-    private Map<String,Object> publicResponse(Object value){
-        var response=(Map<String,Object>)value;
-        var result=new LinkedHashMap<String,Object>(response);var amounts=result.remove("additionalAmounts");
-        // JSON mock không có digest wire; giữ fingerprint để nhận ra số dư mâu thuẫn, kể cả lịch sử cũ.
-        if(amounts!=null&&!result.containsKey("responseDigest"))try{
-            result.put("balanceDataDigest",HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(amounts.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8))));
-        }catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
-        return result;
+        lifecycle.complete(id,response,java.time.Instant.now());
     }
     @SuppressWarnings("unchecked")
     private Map<String,Object> object(Object value){return (Map<String,Object>)journal.decode(value);}

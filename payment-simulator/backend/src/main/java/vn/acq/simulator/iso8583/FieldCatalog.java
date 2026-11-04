@@ -18,6 +18,13 @@ public final class FieldCatalog {
             if (index < 0) throw new CodecException("UNSUPPORTED_DIRECTION", number, 0);
             return rules.get(index);
         }
+        public String inheritedRule(Profile profile, Direction direction) {
+            int index=profile.directions().indexOf(direction);
+            if(index<0)throw new CodecException("UNSUPPORTED_DIRECTION",number,0);
+            while(index>=0&&rules.get(index).equals("→"))index--;
+            if(index<0)throw new CodecException("PRESENCE_RULE_UNRESOLVED",number,0);
+            return rules.get(index);
+        }
     }
     public record Profile(String id, String source, String sourceDocument, String status,
             String demonstrationDialect, String secondaryBitmapPolicy, List<Direction> directions,

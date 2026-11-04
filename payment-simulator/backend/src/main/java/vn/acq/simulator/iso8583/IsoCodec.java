@@ -57,13 +57,26 @@ public final class IsoCodec {
     }
     private static void validate(IsoMessage message, FieldCatalog.Profile profile, FieldCatalog.Direction direction,
             ValidationContext context) {
+        validate(message,profile,direction,context,false);
+    }
+    // ACQ không quan sát ISS→SW: chỉ kiểm tra envelope/hiện diện kế thừa, adapter kiểm tra HMAC echo đã biết.
+    // Không kết luận parity của chặng trước, bảo mật hay outcome; không thay cổng external đang đóng.
+    public void validateReceivedDemonstration(IsoMessage message,String profileId,Map<Integer,Condition> conditions){
+        var profile=FieldCatalog.profile(profileId);
+        var direction=profile.directions().contains(FieldCatalog.Direction.SW_TO_ACQ)?FieldCatalog.Direction.SW_TO_ACQ:FieldCatalog.Direction.SW_TO_MEMBER;
+        demonstration(profileId,direction,FieldCatalog.DEMONSTRATION_DIALECT);
+        new NapasCodec(profile.wireDefinitions()).encodeBody(message);
+        validate(message,profile,direction,new ValidationContext(conditions,Map.of(),null),true);
+    }
+    private static void validate(IsoMessage message, FieldCatalog.Profile profile, FieldCatalog.Direction direction,
+            ValidationContext context,boolean endpoint) {
         Objects.requireNonNull(context);
         if (!profile.mti(direction).equals(message.mti())) throw new CodecException("PROFILE_MTI", 0, 0);
         for (int field : message.fields().keySet())
             if (field < 2 || !profile.fields().containsKey(field)) throw new CodecException("PROFILE_UNKNOWN_FIELD", field, 0);
         // M của DE1 được giữ trong catalog; đây là quyết định vật lý riêng, chỉ cho dialect demo.
         if (!message.secondaryBitmap()) throw new CodecException("SECONDARY_BITMAP_REQUIRED", 1, 4);
-        if ("→".equals(profile.primaryBitmap().rule(profile, direction))) {
+        if (!endpoint && "→".equals(profile.primaryBitmap().rule(profile, direction))) {
             var previous = forwarding(context, 0);
             if (!message.fields().keySet().equals(previous.fields().keySet())
                     || message.secondaryBitmap() != previous.secondaryBitmap())
@@ -76,16 +89,18 @@ public final class IsoCodec {
             if (profile.id().equals("mini-atm") && field == 48 && !rule.equals("-") && message.fields().get(field) instanceof IsoMessage.Text text
                     && text.value().isEmpty()) throw new CodecException("FIELD_SEMANTICS_UNRESOLVED", field, 0);
             boolean present = message.fields().containsKey(field);
+            if(endpoint){
+                String inherited=element.inheritedRule(profile,direction);
+                presence(message,context,field,switch(inherited){case "ME"->"M";case "CE"->"C";case "OE"->"O";default->inherited;});
+                continue;
+            }
             if (rule.equals("→")) {
                 var previous = forwarding(context, field);
                 if (present != previous.fields().containsKey(field)) throw new CodecException("FORWARD_PRESENCE", field, 0);
                 if (present && !message.fields().get(field).equals(previous.fields().get(field)))
                     throw new CodecException("PROFILE_FORWARD", field, 0);
                 // Giữ ký hiệu → nguồn; nghĩa hiện diện kế thừa từ cột trước, không tự biến O/C thành M.
-                int origin = profile.directions().indexOf(direction) - 1;
-                while (origin >= 0 && element.rules().get(origin).equals("→")) origin--;
-                if (origin < 0) throw new CodecException("PRESENCE_RULE_UNRESOLVED", field, 0);
-                presence(message, context, field, element.rules().get(origin));
+                presence(message, context, field, element.inheritedRule(profile,direction));
             } else presence(message, context, field, rule);
         }
     }

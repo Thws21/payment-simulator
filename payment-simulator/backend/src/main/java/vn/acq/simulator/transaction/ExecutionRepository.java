@@ -160,6 +160,8 @@ public class ExecutionRepository {
     public long nextLabReference(){return db.queryForObject("SELECT nextval('lab_retail_reference_seq')",Long.class);}
     public void saveCorrelation(UUID id,String encoded){db.update("UPDATE transaction_executions SET correlation_data=?::jsonb WHERE id=?",encoded,id);}
     public void review(UUID id){db.update("UPDATE transaction_executions SET review_status='REQUIRED' WHERE id=?",id);}
+    // Trigger tăng revision khi timeline có evidence mới, không áp lại kết quả nghiệp vụ.
+    public void responseEvidenceObserved(UUID id){db.update("UPDATE transaction_executions SET review_status=review_status WHERE id=?",id);}
     public void applyResponse(UUID id,Map<String,Object> response,Instant received,boolean late){
         db.update("""
             UPDATE transaction_executions SET delivery_status='RESPONSE_RECEIVED',business_outcome=?,reversal_outcome=?,

@@ -175,7 +175,7 @@ class SchemaTest {
     @Test void upgradeFromV12PreservesSnapshotAndValidObservation(){
         var fixture=migrationFixture(false);
         String snapshot=fixture.db().queryForObject("SELECT request_snapshot::text FROM transaction_executions WHERE id=?",String.class,fixture.execution());
-        assertThat(fixture.latest().migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(fixture.latest().migrate().migrationsExecuted).isEqualTo(2);
         assertThat(fixture.db().queryForObject("SELECT request_snapshot::text FROM transaction_executions WHERE id=?",String.class,fixture.execution())).isEqualTo(snapshot);
         assertThat(fixture.db().queryForObject("SELECT amount_minor FROM balance_observations WHERE execution_id=?",Long.class,fixture.execution())).isZero();
         assertThat(fixture.db().queryForObject("SELECT count(*) FROM message_processing_events WHERE execution_id=? AND result='APPLIED'",Integer.class,fixture.execution())).isEqualTo(1);

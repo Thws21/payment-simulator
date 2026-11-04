@@ -17,6 +17,7 @@ export default function Receipt({ detail, stale = false }) {
     {preview && <article className="execution-receipt" aria-label="Biên lai mua hàng">
       <header><h3>Biên lai mua hàng</h3><p>{snapshot.merchant?.name || "Tên cửa hàng chưa có"}</p><p>{detail.environment || "Môi trường chưa xác minh"} · Không chuyển tiền thật</p></header>
       <p className="receipt-outcome">{outcome}</p>{stale && <p>Trạng thái từ lần đọc thành công gần nhất; chưa cập nhật được kết quả hiện tại.</p>}
+      {detail.reviewStatus === "REQUIRED" && <p className="notice">Cần kiểm tra giao dịch. Kết quả đã ghi nhận cần được đối chiếu trước khi xử lý tiếp.</p>}
       <dl><dt>Số tiền</dt><dd>{formatMoney(amount.minor, amount.currency)}</dd>
         <dt>Thẻ thử</dt><dd>{last4 ? `****${last4}` : "—"}</dd>
         <dt>TID</dt><dd>{snapshot.terminal?.communicationCode || "—"}</dd>

@@ -12,7 +12,7 @@ export const posCatalog = { environment: "MOCK", mode: "MOCK_LAB", notice: "Ch�
   terminals: [{ id: "pos-1", name: "Quầy 01", terminalType: "POS", communicationCode: "TERM0001", merchantName: "Cửa hàng thử", merchantCommunicationCode: "MERCHANT0000001" }],
   cards: [{ id: "card-source", displayName: "Thẻ thử 01", maskedIdentifier: "****0014" }],
   capabilities: ["RETAIL", "BALANCE_INQUIRY"].map(transactionType => ({ transactionType, terminalType: "POS", available: true,
-    terminalIds: ["pos-1"], cardIds: ["card-source"], currency: "VND", securityMode: "NO_PIN_MOCK_ONLY", amountRequired: transactionType === "RETAIL" })) };
+    terminalIds: ["pos-1"], cardIds: ["card-source"], currency: "VND", sourceMode: "MAGSTRIPE_FIXTURE", securityMode: "NO_PIN_MOCK_ONLY", amountRequired: transactionType === "RETAIL" })) };
 beforeEach(() => {
   localStorage.clear(); posts = [];
   vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
@@ -47,6 +47,26 @@ it("finalConfirmCallsOnce", async () => {
   await user.dblClick(screen.getByRole("button", { name: "Xác nhận gửi", exact: true }));
   await waitFor(() => expect(posts).toHaveLength(1)); expect(posts[0].amountMinor).toBe("125000");
   expect(posts[0].cardInputId).toBe("opaque-card");
+});
+it.each(["RETAIL", "BALANCE_INQUIRY"])("uses the catalog TEST_PROFILE contract for %s", async type => {
+  const originalFetch = fetch;
+  const preparations = [];
+  vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
+    if (url.includes("/catalog?")) return reply({ ...posCatalog, capabilities: posCatalog.capabilities.map(c => ({ ...c, sourceMode: "TEST_PROFILE" })) });
+    if (url.endsWith("/card-inputs")) preparations.push(JSON.parse(options.body));
+    return originalFetch(url, options);
+  }));
+  const user = await open();
+  await screen.findByRole("button", { name: "Chuyển sang POS", exact: true });
+  if (type === "BALANCE_INQUIRY") await user.selectOptions(screen.getByLabelText("Nghiệp vụ POS"), type);
+  else await user.type(screen.getByLabelText("Số tiền (VND)"), "125000");
+  await user.click(screen.getByRole("button", { name: "Chuyển sang POS", exact: true }));
+  await user.click(await screen.findByRole("button", { name: "Quẹt thẻ", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Xác nhận gửi", exact: true }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect(preparations).toHaveLength(0);
+  expect(posts[0].sourceProfileId).toBe("card-source");
+  expect(posts[0]).not.toHaveProperty("cardInputId");
 });
 it.each(["0", "-1", "1.5", "1e5", "100abc"])("rejects invalid amount %s without handing off", async amount => {
   const onConfirm = vi.fn(); render(<PosFlow catalog={posCatalog} onConfirm={onConfirm} />); const user = userEvent.setup();

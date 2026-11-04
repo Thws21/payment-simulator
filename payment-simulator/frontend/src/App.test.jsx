@@ -22,7 +22,7 @@ beforeEach(() => {
       terminals: [{ id: "terminal", name: "POS thử", terminalType: "POS", merchantName: "Cửa hàng thử" }],
       cards: [{ id: "profile", displayName: "Nguồn thử", maskedIdentifier: "****0014" }],
       capabilities: ["RETAIL", "BALANCE_INQUIRY"].map(transactionType => ({ transactionType, terminalType: "POS", available: true,
-        terminalIds: ["terminal"], cardIds: ["profile"], currency: "VND", securityMode: "NO_PIN_MOCK_ONLY" })) });
+        terminalIds: ["terminal"], cardIds: ["profile"], currency: "VND", sourceMode: "MAGSTRIPE_FIXTURE", securityMode: "NO_PIN_MOCK_ONLY" })) });
     if (url.includes("/master-data/profiles")) return reply([{ id: "profile", displayName: "Nguồn thử", maskedIdentifier: "****1111" }]);
     if (url.includes("/master-data/terminals")) return reply([{ id: "terminal", name: "POS thử", merchantName: "Cửa hàng thử" }]);
     if (url.includes("/master-data/card-options")) return reply({

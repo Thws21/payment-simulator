@@ -20,14 +20,18 @@ export default function StorePage({ initialType = "RETAIL" }) {
     return () => controller.abort();
   }, [call, reload]);
   async function confirm(command) {
+    const capability = catalog?.capabilities?.find(c => c.transactionType === command.transactionType && c.terminalType === "POS");
+    if (capability?.sourceMode === "TEST_PROFILE") return work.send(command);
+    if (capability?.sourceMode !== "MAGSTRIPE_FIXTURE") return false;
     const prepared = await work.prepareCardInput({ environment: command.environment, transactionType: command.transactionType,
       terminalId: command.terminalId, sourceProfileId: command.sourceProfileId, captureMode: "MAGSTRIPE_FIXTURE", pinMode: "NO_PIN" });
     if (!prepared) return false;
     const { sourceProfileId, ...body } = command;
-    await work.send({ ...body, cardInputId: prepared.cardInputId, ...(command.transactionType === "RETAIL" ? { note: null } : {}) });
+    return work.send({ ...body, cardInputId: prepared.cardInputId, ...(command.transactionType === "RETAIL" ? { note: null } : {}) });
   }
-  const safeCatalog = catalog && { ...catalog, cards: options.data?.profiles || [], capabilities: catalog.capabilities?.map(c =>
-    c.transactionType === context.transactionType && context.terminalId && (!options.data?.captureModes?.some(m => m.code === "MAGSTRIPE_FIXTURE" && m.allowed) || !options.data?.pinModes?.some(m => m.code === "NO_PIN" && m.allowed))
+  const currentCapability = catalog?.capabilities?.find(c => c.transactionType === context.transactionType && c.terminalType === "POS");
+  const safeCatalog = catalog && { ...catalog, cards: currentCapability?.sourceMode === "TEST_PROFILE" ? catalog.cards : options.data?.profiles || [], capabilities: catalog.capabilities?.map(c =>
+    c.transactionType === context.transactionType && context.terminalId && c.sourceMode !== "TEST_PROFILE" && (c.sourceMode !== "MAGSTRIPE_FIXTURE" || !options.data?.captureModes?.some(m => m.code === "MAGSTRIPE_FIXTURE" && m.allowed) || !options.data?.pinModes?.some(m => m.code === "NO_PIN" && m.allowed))
       ? { ...c, available: false, reason: options.error || "Đang xác minh nguồn thẻ / profile PIN…" } : c) };
   return <>
     {error && <div className="notice" role="alert"><p>{error}</p><button className="secondary" onClick={() => setReload(n => n + 1)}>Tải lại danh mục</button></div>}

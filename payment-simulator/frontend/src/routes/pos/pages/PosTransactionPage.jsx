@@ -1,2 +1,2 @@
-import RetailWorkbench from "../../../features/retail/RetailWorkbench";
-export default function PosTransactionPage() { return <RetailWorkbench />; }
+import StorePage from "./StorePage";
+export default function PosTransactionPage() { return <StorePage />; }

@@ -4,7 +4,7 @@ import { errorMessage } from "../../shared/services/api";
 import { loadPending, persistPending } from "../../shared/services/pendingSubmission";
 import { FINISHED } from "../../shared/constants/execution";
 
-export function useRetail(transactionType = "RETAIL") {
+export function useRetail(transactionType = "RETAIL", { loadCatalog = true } = {}) {
   const { user, call } = useSession();
   const [initial] = useState(() => {
     try { return { pending: loadPending(user.id) }; }
@@ -52,6 +52,7 @@ export function useRetail(transactionType = "RETAIL") {
   }, [call, save, user.id]);
 
   useEffect(() => {
+    if (!loadCatalog) return;
     const controller = new AbortController();
     Promise.all([
       call("/master-data/profiles?environment=MOCK", { signal: controller.signal }),
@@ -60,7 +61,7 @@ export function useRetail(transactionType = "RETAIL") {
       if (!controller.signal.aborted) setCatalog({ profiles, terminals });
     }).catch((error) => { if (!controller.signal.aborted) setMessage(errorMessage(error)); });
     return () => controller.abort();
-  }, [call, transactionType]);
+  }, [call, transactionType, loadCatalog]);
   useEffect(() => { if (initial.pending) act(lookup); }, [initial, act, lookup]);
 
   // Poll yêu cầu đang xử lý độc lập với giao dịch đang xem trong lịch sử.

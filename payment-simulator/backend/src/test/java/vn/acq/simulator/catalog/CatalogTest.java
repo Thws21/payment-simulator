@@ -46,6 +46,21 @@ class CatalogTest {
     static final UUID CARD=UUID.fromString("20000000-0000-0000-0000-000000000101");
     static final UUID POS=UUID.fromString("40000000-0000-0000-0000-000000000101");
 
+    @Test @Transactional void sourceDemoAdvertisesTheImplementedMagstripeCapability()throws Exception{
+        java.util.Map<String,Object> settings;
+        try(var in=getClass().getResourceAsStream("/integration/fixtures/retail/source-demo.json")){settings=json.readValue(in,new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String,Object>>(){});}
+        UUID version=UUID.randomUUID();
+        db.update("INSERT INTO connection_versions(id,profile_id,environment,version_no,settings,created_by) VALUES (?,'50000000-0000-0000-0000-000000000004','MOCK',8888,?::jsonb,?)",version,json.writeValueAsString(settings),ADMIN);
+        db.update("UPDATE active_configuration_bindings SET connection_version_id=?,message_template_version_id='70000000-0000-0000-0000-000000000005' WHERE environment='MOCK' AND transaction_type='RETAIL'",version);
+        JsonNode retail=capability(json.readTree(catalog("MOCK")),"RETAIL","POS");
+        assertThat(retail.path("available").asBoolean()).isTrue();assertThat(retail.path("sourceMode").asText()).isEqualTo("MAGSTRIPE_FIXTURE");
+        assertThat(retail.path("cardIds").toString()).contains(CARD.toString());
+        settings.remove("logicalPeerId");UUID invalid=UUID.randomUUID();
+        db.update("INSERT INTO connection_versions(id,profile_id,environment,version_no,settings,created_by) VALUES (?,'50000000-0000-0000-0000-000000000004','MOCK',8889,?::jsonb,?)",invalid,json.writeValueAsString(settings),ADMIN);
+        db.update("UPDATE active_configuration_bindings SET connection_version_id=? WHERE environment='MOCK' AND transaction_type='RETAIL'",invalid);
+        assertThat(capability(json.readTree(catalog("MOCK")),"RETAIL","POS").path("available").asBoolean()).isFalse();
+    }
+
     String catalog(String environment) throws Exception {
         return mvc.perform(get("/api/v1/catalog").param("environment",environment).with(jwt().jwt(j->j.subject(ACTOR.toString()).claim("role","TESTER"))))
             .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store")).andReturn().getResponse().getContentAsString();

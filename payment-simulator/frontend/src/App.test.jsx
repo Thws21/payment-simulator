@@ -17,6 +17,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (url, options = {}) => {
     const input = options.body ? JSON.parse(options.body) : null;
     if (url.endsWith("/auth/login")) return reply({ accessToken: "test-only", user: { id: "tester-id", username: "tester", role: server.role } });
+    if (url.includes("/catalog?")) return reply({ environment: "MOCK", mode: "MOCK_LAB", notice: "Nguồn thử nội bộ", currencies: [{ code: "VND", minorUnits: 0 }],
+      terminals: [{ id: "terminal", name: "POS thử", terminalType: "POS", merchantName: "Cửa hàng thử" }],
+      cards: [{ id: "profile", displayName: "Nguồn thử", maskedIdentifier: "****0014" }],
+      capabilities: ["RETAIL", "BALANCE_INQUIRY"].map(transactionType => ({ transactionType, terminalType: "POS", available: true,
+        terminalIds: ["terminal"], cardIds: ["profile"], currency: "VND", securityMode: "NO_PIN_MOCK_ONLY" })) });
     if (url.includes("/master-data/profiles")) return reply([{ id: "profile", displayName: "Nguồn thử", maskedIdentifier: "****1111" }]);
     if (url.includes("/master-data/terminals")) return reply([{ id: "terminal", name: "POS thử", merchantName: "Cửa hàng thử" }]);
     if (url.includes("/master-data/card-options")) return reply({
@@ -82,7 +87,8 @@ beforeEach(() => {
   }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-async function open(path = "/pos/retail") {
+// Các ca hồi quy biểu mẫu nhập tay tiếp tục ở route Mobile; POS mới có suite handoff/swipe riêng.
+async function open(path = "/mobile/retail") {
   render(<MemoryRouter initialEntries={[path]}><SessionProvider><App /></SessionProvider></MemoryRouter>);
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("Mật khẩu"), "UiTestOnly123!");
@@ -90,6 +96,14 @@ async function open(path = "/pos/retail") {
   return user;
 }
 async function send(user, button = "Xem lại và xác nhận →") {
+  const action = await screen.findByRole("button", { name: name => name === "Chuyển sang POS" || name === button });
+  if (action.textContent === "Chuyển sang POS") {
+    const handoff = action;
+    await waitFor(() => expect(handoff.disabled).toBe(false));
+    await user.type(screen.getByLabelText("Số tiền (VND)"), "500000"); await user.click(handoff);
+    await user.click(screen.getByRole("button", { name: "Quẹt thẻ", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Xác nhận gửi", exact: true })); return;
+  }
   const prepare = await screen.findByRole("button", { name: button, exact: true });
   await waitFor(() => expect(prepare.disabled).toBe(false));
   await user.click(prepare);
@@ -231,7 +245,7 @@ describe("Luồng một app với các module route", () => {
   });
   it("đổi POS sang Mobile vẫn theo dõi cùng pending và không gửi thêm", async () => {
     server.mode = "waiting";
-    const user = await open();
+    const user = await open("/pos/retail");
     await send(user);
     await waitFor(() => expect(server.creates).toHaveLength(1));
     const key = server.creates[0].key;

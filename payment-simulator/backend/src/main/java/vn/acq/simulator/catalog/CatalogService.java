@@ -14,7 +14,9 @@ public class CatalogService {
     private final JdbcTemplate db;
     private final CurrentUserService users;
     private final CardInputService cards;
-    public CatalogService(JdbcTemplate db,CurrentUserService users,CardInputService cards){this.db=db;this.users=users;this.cards=cards;}
+    private final vn.acq.simulator.transaction.port.ExecutionTransport transport;
+    private final com.fasterxml.jackson.databind.ObjectMapper json;
+    public CatalogService(JdbcTemplate db,CurrentUserService users,CardInputService cards,vn.acq.simulator.transaction.port.ExecutionTransport transport,com.fasterxml.jackson.databind.ObjectMapper json){this.db=db;this.users=users;this.cards=cards;this.transport=transport;this.json=json;}
 
     @Transactional
     public Map<String,Object> getCatalog(UUID actor,String environment){
@@ -41,7 +43,7 @@ public class CatalogService {
         // Reversal luôn cần snapshot và eligibility của execution gốc; catalog không cấp quyền đảo chung.
         if("REVERSAL".equals(type))return blocked(result,"ORIGINAL_EXECUTION_REQUIRED","Tra cứu giao dịch gốc để nhận quyền và lý do reversal hiện hành");
         var bindings=db.queryForList("""
-            SELECT c.settings->>'connector' AS connector,c.settings->>'requiresPin' AS requires_pin,
+            SELECT c.settings,c.settings->>'connector' AS connector,c.settings->>'requiresPin' AS requires_pin,
                 c.settings->>'requiresMac' AS requires_mac,t.definition->>'implemented' AS implemented
             FROM active_configuration_bindings b JOIN connection_versions c ON c.id=b.connection_version_id
             JOIN connection_profiles p ON p.id=c.profile_id AND p.active
@@ -50,11 +52,17 @@ public class CatalogService {
             """,environment,type);
         if(bindings.isEmpty())return blocked(result,"CONFIGURATION_MISSING","Chưa có binding/profile hoạt động cho nghiệp vụ");
         var binding=bindings.getFirst();String connector=Objects.toString(binding.get("connector"),"");
-        boolean iso=Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(connector);
-        boolean implemented="RETAIL".equals(type)?Set.of("MOCK_JSON","ISO8583_TCP_LAB","NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(connector):Set.of("MOCK_JSON","ACQ_ISO8583_LAB_V1").contains(connector);
+        boolean sourceDemo="SOURCE_RETAIL_DEMONSTRATION_V1".equals(connector);
+        if("SOURCE_RETAIL_EXTERNAL_V1".equals(connector))return blocked(result,"EXTERNAL_INTEGRATION_UNAVAILABLE","Runtime ngoài chưa được xác minh");
+        boolean iso=sourceDemo||Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(connector);
+        boolean implemented="RETAIL".equals(type)?Set.of("MOCK_JSON","ISO8583_TCP_LAB","NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1","SOURCE_RETAIL_DEMONSTRATION_V1").contains(connector):Set.of("MOCK_JSON","ACQ_ISO8583_LAB_V1").contains(connector);
         if(!implemented||"false".equals(binding.get("implemented")))return blocked(result,"PROFILE_UNSUPPORTED","Profile này chưa triển khai nghiệp vụ được chọn");
         if(iso&&(!"false".equals(binding.get("requires_pin"))||!"false".equals(binding.get("requires_mac"))))
             return blocked(result,"SECURITY_PROVIDER_REQUIRED","Profile yêu cầu PIN/MAC hoặc chưa xác nhận ngoại lệ lab; chưa có provider được duyệt");
+        if(sourceDemo)try{
+            // Chỉ kiểm tra metadata không I/O; danh mục không biến TCP thành runtime READY.
+            transport.validatePreparation(json.readValue(binding.get("settings").toString(),new com.fasterxml.jackson.core.type.TypeReference<Map<String,Object>>(){}));
+        }catch(Exception invalid){return blocked(result,"SOURCE_PROFILE_UNAVAILABLE","Cấu hình source demonstration chưa hợp lệ");}
         var eligible=terminals(environment,type).stream().filter(t->terminalType.equals(t.get("terminalType"))).toList();
         result.put("terminalIds",eligible.stream().map(t->t.get("id")).toList());
         if(eligible.isEmpty())return blocked(result,"TERMINAL_UNAVAILABLE","Không có terminal/merchant hoạt động phù hợp profile");
@@ -103,7 +111,7 @@ public class CatalogService {
             FROM terminals t JOIN merchants m ON m.id=t.merchant_id
             WHERE t.environment=? AND t.active AND m.active AND t.terminal_type='POS'
             AND (NOT EXISTS (SELECT 1 FROM active_configuration_bindings b JOIN connection_versions c ON c.id=b.connection_version_id
-                WHERE b.environment=t.environment AND b.transaction_type='RETAIL' AND c.settings->>'connector' IN ('NAPAS_RETAIL_V1','ACQ_ISO8583_LAB_V1'))
+                WHERE b.environment=t.environment AND b.transaction_type='RETAIL' AND c.settings->>'connector' IN ('NAPAS_RETAIL_V1','ACQ_ISO8583_LAB_V1','SOURCE_RETAIL_DEMONSTRATION_V1','SOURCE_RETAIL_EXTERNAL_V1'))
                 OR (t.communication_code ~ '^[ -~]{8}$' AND m.communication_code ~ '^[ -~]{15}$')) ORDER BY t.code
             """,environment);
     }

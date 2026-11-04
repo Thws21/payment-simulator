@@ -21,6 +21,23 @@ public class PersistentNapasConnection implements AutoCloseable {
             var session=NetworkSession.laboratory(settings,receive,disconnected);session.start();return session;
         });
     }
+    public synchronized void registerDemonstration(UUID version,Map<String,Object> settings,BiConsumer<byte[],Instant> receive,Runnable disconnected,
+            NetworkSession.DemonstrationPolicy policy,vn.acq.simulator.security.SecurityProvider security){
+        if(closed)return;
+        sessions.computeIfAbsent(version,id->{var session=NetworkSession.demonstration(settings,receive,disconnected,policy,security);session.start();return session;});
+    }
+    public void sendDemonstration(UUID version,byte[] frame,Runnable starting,Runnable written)throws RetailTransport.Failure{
+        NetworkSession session;synchronized(this){session=sessions.get(version);}
+        if(session==null)throw new RetailTransport.Failure(true,"NAPAS_NOT_CONNECTED",null);
+        var evidence=session.sendDemonstrationFrame(frame,starting,written);
+        if(evidence.state()!=TcpConnectionManager.WriteState.WRITTEN)throw new RetailTransport.Failure(evidence.notSent(),evidence.code(),null);
+    }
+    public synchronized TcpConnectionManager.WriteEvidence sendManagement(UUID version,vn.acq.simulator.iso8583.IsoMessage request){
+        var session=sessions.get(version);if(session==null)throw new IllegalStateException("NAPAS_NOT_CONNECTED");return session.sendManagement(request);
+    }
+    public synchronized boolean demonstrationReady(UUID version){
+        var session=sessions.get(version);return session!=null&&session.demonstrationReadiness().ready();
+    }
     public void send(UUID version,byte[] frame,Runnable starting,Runnable written)throws RetailTransport.Failure{
         NetworkSession session;
         synchronized(this){session=sessions.get(version);}

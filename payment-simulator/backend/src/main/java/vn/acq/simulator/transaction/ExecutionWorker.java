@@ -17,12 +17,14 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
     private final ExecutionJournal journal;
     private final ExecutionTransport transport;
     private final TransactionLifecycle lifecycle;
+    private final RetailHandler retail;
     private final boolean enabled;
     private volatile boolean ready=false;
     public ExecutionWorker(ExecutionRepository repository,TransactionTemplate tx,ExecutionJournal journal,ExecutionTransport transport,
-                           @Value("${acq.worker-enabled:true}") boolean enabled,TransactionLifecycle lifecycle){
+                           @Value("${acq.worker-enabled:true}") boolean enabled,TransactionLifecycle lifecycle,RetailHandler retail){
         this.repository=repository;this.tx=tx;this.journal=journal;this.transport=transport;this.enabled=enabled;
         this.lifecycle=lifecycle;
+        this.retail=retail;
     }
     @EventListener(ApplicationReadyEvent.class)
     public void recover(){
@@ -114,10 +116,16 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
                 return null;
             }
             var settings=object(e.get("settings"));
-            boolean isNapas=Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(settings.get("connector"));
+            boolean sourceRetail=RetailHandler.source(settings);
+            boolean isNapas=sourceRetail||Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(settings.get("connector"));
             boolean isTcp="ISO8583_TCP_LAB".equals(settings.get("connector"))||isNapas;
             Map<String,Object> outbound;
             if(isTcp){
+                if(sourceRetail)try{retail.validateRetailBinding(settings);}
+                catch(RuntimeException invalid){
+                    repository.notSent(id);
+                    journal.event(id,"FAILED_NOT_SENT",Map.of("errorCode","PROTOCOL_PREPARATION_FAILED"));return null;
+                }
                 var instant=java.time.Instant.now();
                 long reference;
                 if(isNapas){
@@ -129,7 +137,7 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
                     }
                     reference=counter.getAsLong();
                 }else reference=repository.nextLabReference();
-                try {outbound=transport.prepareExecution(settings,e,object(e.get("request_snapshot")),reference,instant);}
+                try {outbound=sourceRetail?retail.prepareRetail(settings,e,object(e.get("request_snapshot")),reference,instant):transport.prepareExecution(settings,e,object(e.get("request_snapshot")),reference,instant);}
                 catch(Exception error){
                     repository.notSent(id);
                     journal.event(id,"FAILED_NOT_SENT",Map.of("errorCode","PROTOCOL_PREPARATION_FAILED"));return null;

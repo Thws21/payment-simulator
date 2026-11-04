@@ -75,6 +75,15 @@ public class ExecutionService {
             var terminal=terminals.getFirst();var binding=bindings.getFirst();
             var settings=(Map<?,?>)decode(binding.get("settings"));
             boolean napas=Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(settings.get("connector"));
+            if(RetailHandler.source(settings)){
+                if(prepared==null||!"MAGSTRIPE_FIXTURE".equals(prepared.snapshot().get("captureMode"))||!"NO_PIN".equals(prepared.snapshot().get("pinMode")))
+                    throw new ApiException(422,"SOURCE_RETAIL_CARD_REQUIRED","Retail source demo cần nguồn thẻ từ fixture đã chuẩn bị");
+                if(!terminal.get("communication_code").toString().matches("[ -~]{8}")||!terminal.get("merchant_communication_code").toString().matches("[ -~]{15}"))
+                    throw new ApiException(422,"SOURCE_RETAIL_TERMINAL_CONFIGURATION","TID/MID không đúng envelope nguồn");
+                var defaults=(Map<?,?>)decode(terminal.get("defaults"));
+                if(!"VND".equals(defaults.get("currency"))||!(defaults.get("minorUnits") instanceof Number exponent)||exponent.intValue()!=0)
+                    throw new ApiException(422,"SOURCE_RETAIL_CURRENCY_CONFIGURATION","Currency/exponent terminal chưa hỗ trợ");
+            }
             if(napas&&request.mockScenario()!=null)throw new ApiException(400,"SCENARIO_CONTROL_AT_SIMULATOR","Kịch bản TCP cấu hình tại Go");
             if(napas){
                 if(!Boolean.FALSE.equals(settings.get("requiresPin"))||!Boolean.FALSE.equals(settings.get("requiresMac")))

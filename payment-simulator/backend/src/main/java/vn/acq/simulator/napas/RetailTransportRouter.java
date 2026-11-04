@@ -16,13 +16,50 @@ public class RetailTransportRouter implements RetailTransport {
     private final vn.acq.simulator.napas.connection.PersistentNapasConnection persistent;
     private final NapasCorrelation correlation;
     private final org.springframework.jdbc.core.JdbcTemplate db;
+    private final vn.acq.simulator.security.SecurityProvider security;
     public RetailTransportRouter(MockWay4Connector mock,RetailTcpConnector tcp,vn.acq.simulator.transaction.port.CardWireSource cards,
         vn.acq.simulator.napas.connection.NapasTcpConnector napas,
-        vn.acq.simulator.napas.connection.PersistentNapasConnection persistent,NapasCorrelation correlation,org.springframework.jdbc.core.JdbcTemplate db){
+        vn.acq.simulator.napas.connection.PersistentNapasConnection persistent,NapasCorrelation correlation,org.springframework.jdbc.core.JdbcTemplate db,
+        org.springframework.beans.factory.ObjectProvider<vn.acq.simulator.security.SecurityProvider> providers){
         this.mock=mock;this.tcp=tcp;this.cards=cards;this.napas=napas;this.persistent=persistent;this.correlation=correlation;this.db=db;
+        this.security=providers.getIfAvailable(vn.acq.simulator.security.SecurityProvider::unavailable);
+    }
+
+    @Override public void validatePreparation(Map<String,Object> settings){
+        if("SOURCE_RETAIL_EXTERNAL_V1".equals(settings.get("connector")))throw new IllegalStateException("EXTERNAL_RUNTIME_UNVERIFIED");
+        if(vn.acq.simulator.retail.SourceRetailProfile.NAME.equals(settings.get("connector")))new vn.acq.simulator.retail.SourceRetailProfile(settings);
     }
 
     @Override public void connect(UUID version,Map<String,Object> settings,Receiver receiver){
+        if("SOURCE_RETAIL_EXTERNAL_V1".equals(settings.get("connector")))return;
+        if(vn.acq.simulator.retail.SourceRetailProfile.NAME.equals(settings.get("connector"))){
+            final vn.acq.simulator.retail.SourceRetailProfile profile;
+            // Cấu hình chưa đủ bị chặn riêng; lịch sử cấu hình lỗi không được làm dừng worker chung.
+            try{profile=new vn.acq.simulator.retail.SourceRetailProfile(settings);}
+            catch(IllegalArgumentException|NullPointerException invalid){return;}
+            persistent.registerDemonstration(version,settings,(body,received)->{
+                try{
+                    var message=new vn.acq.simulator.iso8583.NapasCodec().decodeBody(body);
+                    var incoming=correlation.incomingSource(profile.peer(),"retail-pos",message,received);
+                    receiver.receive(version,new Incoming(){
+                        public String correlationKey(){return incoming.correlationKey();}
+                        public java.time.Instant receivedAt(){return received;}
+                        public Map<String,Object> trace(){return incoming.trace();}
+                        public Map<String,Object> validate(Map<String,Object> prepared){
+                            var result=new LinkedHashMap<>(incoming.validate(prepared));
+                            result.put("businessOutcome",profile.outcome(message.text(39)));
+                            result.put("outcomePolicyScope","DEMONSTRATION_ONLY");return result;
+                        }
+                    });
+                }catch(vn.acq.simulator.iso8583.CodecException invalid){
+                    receiver.receive(version,new Incoming(){
+                        public String correlationKey(){return null;}public java.time.Instant receivedAt(){return received;}
+                        public Map<String,Object> trace(){return Map.of("protocol","SOURCE_DEMONSTRATION_V1","errorCode","INVALID_FRAME_BODY");}
+                        public Map<String,Object> validate(Map<String,Object> prepared){throw new IllegalArgumentException("INVALID_FRAME_BODY");}
+                    });
+                }
+            },()->receiver.disconnected(version),profile.policy(),security);return;
+        }
         persistent.register(version,settings,(body,received)->{
             vn.acq.simulator.iso8583.IsoMessage message;
             try{message=new vn.acq.simulator.iso8583.NapasCodec().decodeBody(body);}catch(Exception e){message=null;}
@@ -36,6 +73,14 @@ public class RetailTransportRouter implements RetailTransport {
         },()->receiver.disconnected(version));
     }
     @Override public void send(UUID version,Map<String,Object> settings,Map<String,Object> prepared,Runnable starting,Runnable written)throws Failure{
+        if("SOURCE_RETAIL_EXTERNAL_V1".equals(settings.get("connector")))throw new Failure(true,"EXTERNAL_RUNTIME_UNVERIFIED",null);
+        if(vn.acq.simulator.retail.SourceRetailProfile.NAME.equals(settings.get("connector"))){
+            var profile=new vn.acq.simulator.retail.SourceRetailProfile(settings);
+            byte[] frame;
+            try{frame=vn.acq.simulator.iso8583.IsoFraming.encode(profile.body(sourceRequest(profile,(Map<String,Object>)prepared.get("context"))));}
+            catch(Exception failed){throw new Failure(true,"SOURCE_RETAIL_PREPARATION_FAILED",null);}
+            persistent.sendDemonstration(version,frame,starting,written);return;
+        }
         byte[] frame;
         try{frame=new vn.acq.simulator.iso8583.NapasCodec().encodeFrame(build(settings,(Map<String,Object>)prepared.get("context")));}
         catch(Exception e){throw new Failure(true,"NAPAS_PREPARATION_FAILED",null);}
@@ -43,6 +88,16 @@ public class RetailTransportRouter implements RetailTransport {
     }
 
     @Override public Map<String,Object> prepareExecution(Map<String,Object> settings,Map<String,Object> execution,Map<String,Object> snapshot,long reference,java.time.Instant instant){
+        if("SOURCE_RETAIL_EXTERNAL_V1".equals(settings.get("connector")))throw new IllegalStateException("EXTERNAL_RUNTIME_UNVERIFIED");
+        if(vn.acq.simulator.retail.SourceRetailProfile.NAME.equals(settings.get("connector"))){
+            var profile=new vn.acq.simulator.retail.SourceRetailProfile(settings);
+            var context=Map.<String,Object>of("executionId",execution.get("id").toString(),"amount",execution.get("amount_minor"),"snapshot",snapshot,"reference",reference,"instant",instant.toString());
+            var request=sourceRequest(profile,context);
+            var prepared=new LinkedHashMap<>(correlation.prepareSource(profile.peer(),"retail-pos",request,profile.conditions(),Map.of()).prepared());
+            prepared.put("context",context);
+            var trace=new LinkedHashMap<>(vn.acq.simulator.iso8583.IsoRedactor.trace(request));trace.put("protocol","SOURCE_DEMONSTRATION_V1");prepared.put("trace",trace);
+            return prepared;
+        }
         if("MOCK_JSON".equals(settings.get("connector"))){
             var result=new LinkedHashMap<String,Object>();result.put("protocol","MOCK_JSON");
             result.put("transactionType",execution.get("transaction_type"));result.put("currency",execution.get("currency"));
@@ -64,6 +119,9 @@ public class RetailTransportRouter implements RetailTransport {
         var trace=new LinkedHashMap<String,Object>(vn.acq.simulator.iso8583.IsoRedactor.trace(request));
         if(AcqIsoLabProfile.NAME.equals(settings.get("connector")))trace.put("protocol",AcqIsoLabProfile.NAME);
         return Map.of("context",context,"trace",trace,"verification",correlation.prepare(request,AcqIsoLabProfile.NAME.equals(settings.get("connector"))));
+    }
+    private vn.acq.simulator.iso8583.IsoMessage sourceRequest(vn.acq.simulator.retail.SourceRetailProfile profile,Map<String,Object> context){
+        return profile.request(context,cards.forExecution(UUID.fromString(context.get("executionId").toString())),security);
     }
     @SuppressWarnings("unchecked")
     private vn.acq.simulator.iso8583.IsoMessage build(Map<String,Object> settings,Map<String,Object> context){

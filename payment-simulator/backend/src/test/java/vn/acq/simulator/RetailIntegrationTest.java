@@ -47,6 +47,14 @@ class RetailIntegrationTest {
     @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
     @Autowired vn.acq.simulator.cardinput.CardPayloadCipher cardCipher;
     @AfterAll static void stopWorker(@Autowired ExecutionWorker worker) { worker.stop(); }
+    @AfterEach void drainAcceptedFixtures(){
+        synchronized(worker){
+            // Test chỉ đọc/idempotency có thể để intent chưa xử lý; chạy lifecycle trước test TCP kế tiếp.
+            int pending=db.queryForObject("SELECT count(*) FROM transaction_executions WHERE delivery_status='ACCEPTED'",Integer.class);
+            for(int i=0;i<pending;i++)worker.processNext();
+            assertThat(db.queryForObject("SELECT count(*) FROM transaction_executions WHERE delivery_status='ACCEPTED'",Integer.class)).isZero();
+        }
+    }
     String token;
     final String source="20000000-0000-0000-0000-000000000001";
     final String terminal="40000000-0000-0000-0000-000000000001";
@@ -557,6 +565,8 @@ class RetailIntegrationTest {
     @Test void tcpRetailPersistsResultsAndDoesNotResend()throws Exception{
         // Giữ khóa worker để scheduler không lấy execution trước lúc test cấu hình socket.
         synchronized(worker){
+            assertThat(db.queryForList("SELECT id,delivery_status FROM transaction_executions WHERE delivery_status='ACCEPTED' ORDER BY accepted_at"))
+                .as("TCP fixture requires no accepted intent leaked by an earlier test").isEmpty();
             try {
                 for(String scenario:List.of("00","05","91","TIMEOUT","MISMATCH")){
                     try(var listener=new java.net.ServerSocket(0);var pool=Executors.newSingleThreadExecutor()){
@@ -597,6 +607,9 @@ class RetailIntegrationTest {
                             WHERE environment='MOCK' AND transaction_type='RETAIL'
                             """);
                         worker.tick();
+                        assertThat(db.queryForObject("SELECT delivery_status FROM transaction_executions WHERE id=?",String.class,UUID.fromString(id)))
+                            .as("new TCP intent after one worker step")
+                            .isNotEqualTo("ACCEPTED");
                         peer.get(4,TimeUnit.SECONDS);
                         var row=db.queryForMap("SELECT * FROM transaction_executions WHERE id=?",UUID.fromString(id));
                         assertThat(row.get("delivery_status")).isEqualTo(scenario.equals("TIMEOUT")?"TIMED_OUT":

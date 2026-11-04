@@ -183,6 +183,15 @@ public final class NetworkSession implements AutoCloseable {
     public TcpConnectionManager.WriteEvidence sendLaboratoryFrame(byte[] frame,Runnable starting,Runnable written){
         return transport.sendFrame(frame,starting,written);
     }
+    public TcpConnectionManager.WriteEvidence sendDemonstrationFrame(byte[] frame,Runnable starting,Runnable written){
+        // Kiểm tra sau khi chọn socket thật; phiên mới/reconnect không thừa hưởng sign-on của phiên cũ.
+        return transport.sendFrame(frame,()->{
+            synchronized(this){
+                if(!demonstrationReadiness().ready())throw new IllegalStateException("DEMONSTRATION_SESSION_NOT_READY");
+                starting.run();
+            }
+        },written);
+    }
     @Override public void close(){
         synchronized(this){closed=true;clearPending();signedOn=false;keyExchangeMatched=false;}
         transport.close();timer.shutdownNow();

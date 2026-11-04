@@ -47,6 +47,8 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
             context(environment,type,terminal);
             String profile=connector(type);
             boolean napas=Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(profile);
+            boolean sourceDemo="SOURCE_RETAIL_DEMONSTRATION_V1".equals(profile),sourceExternal="SOURCE_RETAIL_EXTERNAL_V1".equals(profile);
+            boolean fixtureOnly=napas||sourceDemo||sourceExternal;
             List<Map<String,Object>> profiles=new ArrayList<>();
             for(JsonNode card:catalog.path("cards")) {
                 var rows=db.queryForList("""
@@ -60,7 +62,7 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
                 }
             }
             return Map.<String,Object>of("captureModes",List.of(
-                choice("MANUAL_PAN","Nhập số thẻ bằng tay",!napas,napas?"Profile ISO lab chỉ hỗ trợ thẻ từ fixture":""),
+                choice("MANUAL_PAN","Nhập số thẻ bằng tay",!fixtureOnly,fixtureOnly?"Profile hiện tại chỉ hỗ trợ thẻ từ fixture":""),
                 choice("MAGSTRIPE_FIXTURE","Mô phỏng quẹt thẻ từ",!profiles.isEmpty(),profiles.isEmpty()?"Chưa có hồ sơ thẻ từ hoạt động":""),
                 choice("ICC_FIXTURE","Mô phỏng cắm thẻ chip",false,"Chưa có EMV fixture đã xác minh")),
                 "pinModes",List.of(choice("NO_PIN","Không nhập PIN (mock)",true,""),
@@ -68,7 +70,8 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
                     choice("OFFLINE_PIN","Offline PIN",false,"Cần bộ xử lý chip và bằng chứng xác minh"),
                     choice("PIN_BYPASS","PIN bypass",false,"Chưa có policy cho phép bypass"),
                     choice("PIN_PAD_INOPERATIVE","PIN pad lỗi",false,"Chưa có policy xử lý lỗi PIN pad")),
-                "profiles",profiles,"profile",profile,"scenarioControl",napas?"SIMULATOR_GO":"REQUEST","notice",napas?"ISO lab: thẻ từ fixture, NO_PIN, không MAC; kịch bản cấu hình tại Simulator Go.":"Mô phỏng nguồn thẻ với NO_PIN; TCP lab cũ chưa đưa PAN/track vào frame ISO. Không xác minh PIN thật.");
+                "profiles",profiles,"profile",profile,"scenarioControl",sourceDemo?"SOURCE_DEMONSTRATION_PEER":sourceExternal?"EXTERNAL_BLOCKED":napas?"SIMULATOR_GO":"REQUEST",
+                "notice",sourceDemo?"Retail source demonstration: peer và chính sách thử riêng, chưa nghiệm thu NAPAS ngoài.":sourceExternal?"Kết nối ngoài đang bị chặn; metadata chưa chứng minh runtime sẵn sàng.":napas?"ISO lab: thẻ từ fixture, NO_PIN, không MAC; kịch bản cấu hình tại Simulator Go.":"Mô phỏng nguồn thẻ với NO_PIN; TCP lab cũ chưa đưa PAN/track vào frame ISO. Không xác minh PIN thật.");
         });
     }
     private Map<String,Object> choice(String code,String label,boolean allowed,String reason) {

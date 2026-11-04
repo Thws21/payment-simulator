@@ -17,6 +17,8 @@ public interface ExecutionTransport {
         void disconnected(UUID connectionVersion);
     }
     default boolean persistent(Map<String,Object> settings){return Boolean.TRUE.equals(settings.get("persistent"));}
+    // Kiểm tra metadata trước khi cấp reference bền vững; adapter không được I/O tại đây.
+    default void validatePreparation(Map<String,Object> settings){}
     default void connect(UUID version,Map<String,Object> settings,Receiver receiver){}
     default void send(UUID version,Map<String,Object> settings,Map<String,Object> prepared,Runnable starting,Runnable written)throws Failure{
         throw new Failure(true,"PERSISTENT_UNSUPPORTED",null);

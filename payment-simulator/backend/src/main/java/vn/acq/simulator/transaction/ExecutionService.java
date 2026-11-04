@@ -18,9 +18,11 @@ public class ExecutionService {
     private final List<vn.acq.simulator.transaction.port.SubmissionValidator> validators;
     private final vn.acq.simulator.transaction.port.ReversalRules reversalRules;
     private final vn.acq.simulator.security.AccessPolicy access;
-    public ExecutionService(ExecutionRepository repository, ExecutionJournal journal, ExecutionSnapshotBuilder snapshots, TransactionTemplate tx, IdempotencyService keys, List<vn.acq.simulator.transaction.port.SubmissionValidator> validators, vn.acq.simulator.auth.CurrentUserService users, vn.acq.simulator.transaction.port.CardInputResolver cardInputs, vn.acq.simulator.transaction.port.ReversalRules reversalRules, vn.acq.simulator.security.AccessPolicy access) {
+    private final com.fasterxml.jackson.databind.ObjectReader exactNumbers;
+    public ExecutionService(ExecutionRepository repository, ExecutionJournal journal, ExecutionSnapshotBuilder snapshots, TransactionTemplate tx, IdempotencyService keys, List<vn.acq.simulator.transaction.port.SubmissionValidator> validators, vn.acq.simulator.auth.CurrentUserService users, vn.acq.simulator.transaction.port.CardInputResolver cardInputs, vn.acq.simulator.transaction.port.ReversalRules reversalRules, vn.acq.simulator.security.AccessPolicy access,com.fasterxml.jackson.databind.ObjectMapper json) {
         this.repository=repository; this.journal=journal; this.snapshots=snapshots; this.tx=tx; this.keys=keys; this.validators=List.copyOf(validators); this.users=users;this.cardInputs=cardInputs;
         this.reversalRules=reversalRules;this.access=access;
+        exactNumbers=json.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     }
     public record Create(String environment, String transactionType, UUID sourceProfileId, UUID terminalId,
                          String amountMinor, String currency, String sourceInputMethod, String note, UUID cardInputId,String mockScenario) {
@@ -81,7 +83,7 @@ public class ExecutionService {
                 if(!terminal.get("communication_code").toString().matches("[ -~]{8}")||!terminal.get("merchant_communication_code").toString().matches("[ -~]{15}"))
                     throw new ApiException(422,"SOURCE_RETAIL_TERMINAL_CONFIGURATION","TID/MID không đúng envelope nguồn");
                 var defaults=(Map<?,?>)decode(terminal.get("defaults"));
-                if(!"VND".equals(defaults.get("currency"))||!(defaults.get("minorUnits") instanceof Number exponent)||exponent.intValue()!=0)
+                if(!"VND".equals(defaults.get("currency"))||!zeroExponent(terminal.get("defaults")))
                     throw new ApiException(422,"SOURCE_RETAIL_CURRENCY_CONFIGURATION","Currency/exponent terminal chưa hỗ trợ");
             }
             if(napas&&request.mockScenario()!=null)throw new ApiException(400,"SCENARIO_CONTROL_AT_SIMULATOR","Kịch bản TCP cấu hình tại Go");
@@ -101,6 +103,13 @@ public class ExecutionService {
             event(id,"ACCEPTED",Map.of("environment","MOCK"));
             return new Submission(true,id);
         });
+    }
+    private boolean zeroExponent(Object defaults){
+        try{
+            // Đọc numeric gốc bằng decimal chính xác, tránh cả truncation/overflow và underflow double.
+            var exponent=exactNumbers.readTree(defaults.toString()).path("minorUnits");
+            return exponent.isNumber()&&exponent.decimalValue().signum()==0;
+        }catch(com.fasterxml.jackson.core.JsonProcessingException invalid){return false;}
     }
     private Submission createMockBusiness(UUID user,String key,String hash,Create request,Map<String,Object> body){
         var prepared=request.cardInputId()==null?null:cardInputs.resolve(user,request.cardInputId(),request.terminalId(),request.transactionType());

@@ -46,9 +46,7 @@ public class RetailTransportRouter implements RetailTransport {
                         public java.time.Instant receivedAt(){return received;}
                         public Map<String,Object> trace(){return incoming.trace();}
                         public Map<String,Object> validate(Map<String,Object> prepared){
-                            var result=new LinkedHashMap<>(incoming.validate(prepared));
-                            result.put("businessOutcome",profile.outcome(message.text(39)));
-                            result.put("outcomePolicyScope","DEMONSTRATION_ONLY");return result;
+                            return sourceResponse(prepared,incoming,message.text(39));
                         }
                     });
                 }catch(vn.acq.simulator.iso8583.CodecException invalid){
@@ -94,6 +92,7 @@ public class RetailTransportRouter implements RetailTransport {
             var context=Map.<String,Object>of("executionId",execution.get("id").toString(),"amount",execution.get("amount_minor"),"snapshot",snapshot,"reference",reference,"instant",instant.toString());
             var request=sourceRequest(profile,context);
             var prepared=new LinkedHashMap<>(correlation.prepareSource(profile.peer(),"retail-pos",request,profile.conditions(),Map.of()).prepared());
+            prepared.put("demonstrationResponsePolicy",profile.responsePolicy());
             prepared.put("context",context);
             var trace=new LinkedHashMap<>(vn.acq.simulator.iso8583.IsoRedactor.trace(request));trace.put("protocol","SOURCE_DEMONSTRATION_V1");prepared.put("trace",trace);
             return prepared;
@@ -122,6 +121,19 @@ public class RetailTransportRouter implements RetailTransport {
     }
     private vn.acq.simulator.iso8583.IsoMessage sourceRequest(vn.acq.simulator.retail.SourceRetailProfile profile,Map<String,Object> context){
         return profile.request(context,cards.forExecution(UUID.fromString(context.get("executionId").toString())),security);
+    }
+    private Map<String,Object> sourceResponse(Map<String,Object> prepared,Incoming incoming,String code){
+        if(!(prepared.get("demonstrationResponsePolicy") instanceof Map<?,?> policy)
+                ||!vn.acq.simulator.retail.SourceRetailProfile.NAME.equals(policy.get("scope"))
+                ||!(policy.get("responseOutcomes") instanceof Map<?,?> outcomes))throw new IllegalArgumentException("DEMONSTRATION_RESPONSE_POLICY_REQUIRED");
+        String outcome=Objects.toString(outcomes.get(code),"UNKNOWN");
+        var condition=switch(outcome){case "APPROVED"->vn.acq.simulator.iso8583.IsoCodec.Condition.APPLIES;case "DECLINED"->vn.acq.simulator.iso8583.IsoCodec.Condition.NOT_APPLICABLE;default->vn.acq.simulator.iso8583.IsoCodec.Condition.UNRESOLVED;};
+        // Chỉ dựng view trong bộ nhớ từ policy đã persist; không sửa context bất biến hay đoán từ DE38 hiện diện.
+        var verification=new LinkedHashMap<>((Map<String,Object>)prepared.get("verification"));
+        var conditions=new LinkedHashMap<>((Map<String,Object>)verification.get("conditions"));conditions.put("38",condition.name());
+        verification.put("conditions",conditions);var resolved=new LinkedHashMap<>(prepared);resolved.put("verification",verification);
+        var result=new LinkedHashMap<>(incoming.validate(resolved));result.put("businessOutcome",outcome);
+        result.put("outcomePolicyScope","DEMONSTRATION_ONLY");return result;
     }
     @SuppressWarnings("unchecked")
     private vn.acq.simulator.iso8583.IsoMessage build(Map<String,Object> settings,Map<String,Object> context){

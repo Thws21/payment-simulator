@@ -81,6 +81,7 @@ class RetailFlowTest {
         return "0210FABA40010E80C0020000000004000000"+"169999990000000014000000000000000100000000000200"+
             f.get("date")+"20000000"+f.get("stan")+f.get("local")+f.get("day")+"1104599906999999"+f.get("rrn")+"DEMO01"+rc+"00010001704840"+"011UPSTREAMREF010";
     }
+    static String withoutAuthorization(Map<String,String> fields,String rc){return response(fields,rc).replace("FABA40010E80C002","FABA40010A80C002").replace("DEMO01"+rc,rc);}
     @Test void retailApproved()throws Exception{
         try(var server=new ServerSocket(0);var peer=Executors.newSingleThreadExecutor()){
             server.setSoTimeout(3000);var config=settings();config.put("port",server.getLocalPort());UUID version=bind(config);
@@ -200,19 +201,85 @@ class RetailFlowTest {
             }
         }
     }
-    @ParameterizedTest @ValueSource(strings={"D5","Z9"}) @SuppressWarnings("unchecked")
+    @ParameterizedTest @ValueSource(strings={"D5","Z9"})
     void suppliedDemoDeclineAndUnmappedRcAreDistinctFromSourceApproval(String code)throws Exception{
         try(var server=new ServerSocket(0)){
-            var config=settings();config.put("port",server.getLocalPort());((Map<String,Object>)config.get("conditions")).put("38","NOT_APPLICABLE");bind(config);
+            var config=settings();config.put("port",server.getLocalPort());bind(config);
             UUID id=submit("100");worker.processNext();server.setSoTimeout(3000);
             try(var socket=server.accept()){
                 socket.setSoTimeout(3000);var fields=assertRequest(readFrame(socket));
-                writeFrame(socket,response(fields,code).replace("FABA40010E80C002","FABA40010A80C002").replace("DEMO01"+code,code));
-                await(()->"RESPONSE_RECEIVED".equals(service.detail(id,user,false).get("deliveryStatus")));
-                var detail=service.detail(id,user,false);assertThat(detail.get("responseCode")).isEqualTo(code);
-                assertThat(detail.get("businessOutcome")).isEqualTo(code.equals("D5")?"DECLINED":"UNKNOWN");
+                writeFrame(socket,withoutAuthorization(fields,code));
+                await(()->db.queryForObject("SELECT count(*) FROM message_processing_events WHERE execution_id=?",Integer.class,id)==1);
+                var detail=service.detail(id,user,false);
+                if(code.equals("D5")){assertThat(detail.get("responseCode")).isEqualTo(code);assertThat(detail.get("businessOutcome")).isEqualTo("DECLINED");}
+                else{
+                    assertThat(detail.get("responseCode")).isNull();
+                    assertThat(detail.get("businessOutcome")).isEqualTo("UNKNOWN");
+                    assertThat(detail.get("deliveryStatus")).isEqualTo("WAITING_RESPONSE");
+                    assertThat(db.queryForObject("SELECT result FROM message_processing_events WHERE execution_id=?",String.class,id)).isEqualTo("INVALID");
+                    assertThat(db.queryForObject("SELECT redacted_fields->'fields'->>'39' FROM messages WHERE execution_id=? AND direction='INBOUND'",String.class,id)).isEqualTo(code);
+                    writeFrame(socket,response(fields,code));
+                    await(()->db.queryForObject("SELECT count(*) FROM message_processing_events WHERE execution_id=? AND result='INVALID'",Integer.class,id)==2);
+                    assertThat(service.detail(id,user,false).get("businessOutcome")).isEqualTo("UNKNOWN");
+                }
                 worker.processNext();assertThat(db.queryForObject("SELECT count(*) FROM send_attempts WHERE execution_id=?",Integer.class,id)).isOne();
             }
+        }
+    }
+    @ParameterizedTest @ValueSource(strings={"APPLIES","NOT_APPLICABLE"}) @SuppressWarnings("unchecked")
+    void oneBindingAcceptsApprovedWithAuthorizationAndDeclinedWithoutAuthorization(String legacyCondition)throws Exception{
+        try(var server=new ServerSocket(0)){
+            var config=settings();config.put("port",server.getLocalPort());((Map<String,Object>)config.get("conditions")).put("38",legacyCondition);UUID version=bind(config);
+            UUID approved=submit("100");worker.processNext();server.setSoTimeout(3000);
+            try(var socket=server.accept()){
+                String approvedContext=db.queryForObject("SELECT correlation_data::text FROM transaction_executions WHERE id=?",String.class,approved);
+                assertThat(json.readTree(approvedContext).path("verification").path("conditions").path("38").asText()).isEqualTo("UNRESOLVED");
+                assertThat(json.readTree(approvedContext).path("demonstrationResponsePolicy").path("responseOutcomes").path("D0").asText()).isEqualTo("APPROVED");
+                socket.setSoTimeout(3000);writeFrame(socket,response(assertRequest(readFrame(socket)),"D0"));
+                await(()->"RESPONSE_RECEIVED".equals(service.detail(approved,user,false).get("deliveryStatus")));
+                UUID declined=submit("100");worker.processNext();
+                String declinedContext=db.queryForObject("SELECT correlation_data::text FROM transaction_executions WHERE id=?",String.class,declined);
+                writeFrame(socket,withoutAuthorization(assertRequest(readFrame(socket)),"D5"));
+                await(()->db.queryForObject("SELECT count(*) FROM message_processing_events WHERE execution_id=?",Integer.class,declined)==1);
+                assertThat(service.detail(approved,user,false).get("businessOutcome")).isEqualTo("APPROVED");
+                assertThat(service.detail(declined,user,false).get("businessOutcome")).isEqualTo("DECLINED");
+                for(UUID id:List.of(approved,declined))assertThat(db.queryForObject("SELECT connection_version_id FROM transaction_executions WHERE id=?",UUID.class,id)).isEqualTo(version);
+                assertThat(db.queryForObject("SELECT correlation_data::text FROM transaction_executions WHERE id=?",String.class,approved)).isEqualTo(approvedContext);
+                assertThat(db.queryForObject("SELECT correlation_data::text FROM transaction_executions WHERE id=?",String.class,declined)).isEqualTo(declinedContext);
+                server.setSoTimeout(100);assertThatThrownBy(server::accept).isInstanceOf(SocketTimeoutException.class);
+            }
+        }
+    }
+    @ParameterizedTest @ValueSource(strings={"D0","D5"})
+    void responsePolicyRequiresApprovalAuthorizationAndRejectsDeclineAuthorization(String code)throws Exception{
+        try(var server=new ServerSocket(0)){
+            var config=settings();config.put("port",server.getLocalPort());bind(config);UUID id=submit("100");worker.processNext();server.setSoTimeout(3000);
+            try(var socket=server.accept()){
+                socket.setSoTimeout(3000);var fields=assertRequest(readFrame(socket));
+                writeFrame(socket,code.equals("D0")?withoutAuthorization(fields,code):response(fields,code));
+                await(()->db.queryForObject("SELECT count(*) FROM message_processing_events WHERE execution_id=?",Integer.class,id)==1);
+                assertThat(db.queryForObject("SELECT result FROM message_processing_events WHERE execution_id=?",String.class,id)).isEqualTo("INVALID");
+                assertThat(service.detail(id,user,false).get("businessOutcome")).isEqualTo("UNKNOWN");
+                writeFrame(socket,code.equals("D0")?response(fields,code):withoutAuthorization(fields,code));
+                await(()->"RESPONSE_RECEIVED".equals(service.detail(id,user,false).get("deliveryStatus")));
+                assertThat(service.detail(id,user,false).get("businessOutcome")).isEqualTo(code.equals("D0")?"APPROVED":"DECLINED");
+            }
+        }
+    }
+    @ParameterizedTest @ValueSource(strings={"0.5","4294967296","-4294967296","-1","1e-400","\"0\"","null","true","{}"})
+    void malformedTerminalExponentCannotCreateIntentOrSend(String exponent)throws Exception{
+        try(var server=new ServerSocket(0)){
+            var config=settings();config.put("port",server.getLocalPort());bind(config);
+            String original=db.queryForObject("SELECT defaults::text FROM terminals WHERE id=?",String.class,pos);
+            long intents=db.queryForObject("SELECT count(*) FROM transaction_executions",Long.class),sends=db.queryForObject("SELECT count(*) FROM send_attempts",Long.class);
+            try{
+                db.update("UPDATE terminals SET defaults=jsonb_set(defaults,'{minorUnits}',?::jsonb) WHERE id=?",exponent,pos);
+                assertThatThrownBy(()->submit("100")).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code).isEqualTo("SOURCE_RETAIL_CURRENCY_CONFIGURATION"));
+                worker.processNext();
+                assertThat(db.queryForObject("SELECT count(*) FROM transaction_executions",Long.class)).isEqualTo(intents);
+                assertThat(db.queryForObject("SELECT count(*) FROM send_attempts",Long.class)).isEqualTo(sends);
+                server.setSoTimeout(100);assertThatThrownBy(server::accept).isInstanceOf(SocketTimeoutException.class);
+            }finally{db.update("UPDATE terminals SET defaults=?::jsonb WHERE id=?",original,pos);}
         }
     }
     @Test void changedEchoIsJournalledWithoutApplyingUntilValidResponse()throws Exception{

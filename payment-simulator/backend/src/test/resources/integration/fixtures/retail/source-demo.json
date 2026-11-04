@@ -20,6 +20,6 @@
   "currency": "VND",
   "currencyNumeric": "704",
   "wireAmountDecimals": 0,
-  "conditions": {"19":"NOT_APPLICABLE","23":"NOT_APPLICABLE","35":"APPLIES","38":"APPLIES","52":"NOT_APPLICABLE","55":"NOT_APPLICABLE","60":"NOT_APPLICABLE"},
+  "conditions": {"19":"NOT_APPLICABLE","23":"NOT_APPLICABLE","35":"APPLIES","52":"NOT_APPLICABLE","55":"NOT_APPLICABLE","60":"NOT_APPLICABLE"},
   "demonstrationPolicy": {"id":"TASK09_SYNTHETIC_ONLY","responseOutcomes":{"D0":"APPROVED","D5":"DECLINED"},"signonRequired":false,"keyExchangeRequired":false,"acceptedNetworkCodes":["N0"]}
 }

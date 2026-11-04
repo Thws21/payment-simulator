@@ -14,6 +14,7 @@ public final class SourceRetailProfile {
     private final Map<String,Object> settings;
     private final Map<Integer,IsoCodec.Condition> conditions;
     private final Map<String,String> outcomes;
+    private final String policyId;
     private final NetworkSession.DemonstrationPolicy policy;
     @SuppressWarnings("unchecked")
     public SourceRetailProfile(Map<String,Object> settings){
@@ -31,12 +32,15 @@ public final class SourceRetailProfile {
         Map<Integer,IsoCodec.Condition> c=new TreeMap<>();
         if(!(settings.get("conditions") instanceof Map<?,?>))bad("SOURCE_CONDITIONS_REQUIRED");
         ((Map<?,?>)settings.get("conditions")).forEach((key,value)->c.put(Integer.valueOf(key.toString()),IsoCodec.Condition.valueOf(value.toString())));
-        if(!c.keySet().equals(Set.of(19,23,35,38,52,55,60))||c.containsValue(IsoCodec.Condition.UNRESOLVED))bad("SOURCE_CONDITIONS_REQUIRED");
+        // DE38 thuộc nhánh phản hồi; giá trị cấu hình cũ không được đóng băng quyết định này.
+        c.remove(38);
+        if(!c.keySet().equals(Set.of(19,23,35,52,55,60))||c.containsValue(IsoCodec.Condition.UNRESOLVED))bad("SOURCE_CONDITIONS_REQUIRED");
         // Nguồn fixture runtime hiện có là thẻ từ; chip/UPI/CBFT chưa có bộ dữ liệu được cấp.
         for(int field:new int[]{19,23,55,60})if(c.get(field)!=IsoCodec.Condition.NOT_APPLICABLE)bad("SOURCE_FIXTURE_CONDITION_UNSUPPORTED");
         if(c.get(35)!=IsoCodec.Condition.APPLIES||((c.get(52)==IsoCodec.Condition.APPLIES)!=Boolean.TRUE.equals(settings.get("requiresPin"))))bad("SOURCE_FIXTURE_CONDITION_MISMATCH");
-        conditions=Map.copyOf(c);
+        c.put(38,IsoCodec.Condition.UNRESOLVED);conditions=Map.copyOf(c);
         if(!(settings.get("demonstrationPolicy") instanceof Map<?,?> p)||!(p.get("id") instanceof String id)||id.isBlank())throw new IllegalArgumentException("DEMONSTRATION_POLICY_REQUIRED");
+        policyId=id;
         Map<String,String> o=new TreeMap<>();
         if(!(p.get("responseOutcomes") instanceof Map<?,?> mapping))throw new IllegalArgumentException("DEMONSTRATION_RC_POLICY_REQUIRED");
         mapping.forEach((key,value)->{if(!key.toString().matches("[A-Za-z0-9]{2}")||!Set.of("APPROVED","DECLINED","UNKNOWN").contains(value.toString()))bad("DEMONSTRATION_RC_POLICY_REQUIRED");o.put(key.toString(),value.toString());});
@@ -48,7 +52,7 @@ public final class SourceRetailProfile {
     public Map<Integer,IsoCodec.Condition> conditions(){return conditions;}
     public NetworkSession.DemonstrationPolicy policy(){return policy;}
     public SecurityProvider.References references(){return new SecurityProvider.References((String)settings.get("securityProviderRef"),(String)settings.get("credentialRef"),(String)settings.get("pinKeyRef"),(String)settings.get("macKeyRef"),Boolean.TRUE.equals(settings.get("requiresPin")),Boolean.TRUE.equals(settings.get("requiresMac")));}
-    public String outcome(String code){return outcomes.getOrDefault(code,"UNKNOWN");}
+    public Map<String,Object> responsePolicy(){return Map.of("scope",NAME,"id",policyId,"responseOutcomes",outcomes);}
     public IsoMessage request(Map<String,Object> context,CardWireSource.Card card,SecurityProvider security){
         var snapshot=(Map<?,?>)context.get("snapshot");var terminal=(Map<?,?>)snapshot.get("terminal");var merchant=(Map<?,?>)snapshot.get("merchant");
         long amount=((Number)context.get("amount")).longValue(),reference=((Number)context.get("reference")).longValue();

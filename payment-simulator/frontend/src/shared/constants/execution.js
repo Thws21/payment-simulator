@@ -1,2 +1,6 @@
-// Trạng thái dùng để dừng polling; UNKNOWN vẫn cần người dùng kiểm tra giao dịch cũ.
-export const FINISHED = new Set(["RESPONSE_RECEIVED", "FAILED_NOT_SENT", "TIMED_OUT", "SENT_UNKNOWN"]);
+// UNKNOWN/timeout/review còn có thể được cập nhật; không tự mở một ý định gửi khác.
+export function isResolved(detail) {
+  if (detail?.deliveryStatus === "FAILED_NOT_SENT") return true;
+  if (detail?.deliveryStatus !== "RESPONSE_RECEIVED" || detail.reviewStatus === "REQUIRED") return false;
+  return ["APPROVED", "DECLINED"].includes(detail.businessOutcome) || ["ACKNOWLEDGED", "REJECTED"].includes(detail.reversalOutcome);
+}

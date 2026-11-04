@@ -2,6 +2,7 @@ export async function request(path, { token, method = "GET", body, key, signal }
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) controller.abort();
   const timeout = setTimeout(abort, 15000);
   try {
     const headers = { Accept: "application/json" };

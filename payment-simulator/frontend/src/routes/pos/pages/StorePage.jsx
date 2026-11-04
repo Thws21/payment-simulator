@@ -35,7 +35,7 @@ export default function StorePage({ initialType = "RETAIL" }) {
     {safeCatalog && <PosFlow catalog={safeCatalog} initialType={initialType} onContextChange={changeContext} onConfirm={confirm} disabled={!work.canCreate} />}
     {work.message && <p className="notice" role="status">{work.message}</p>}
     <section className="card transaction-result" aria-label="Kết quả trên POS khách"><h2>Kết quả giao dịch</h2>
-      <ExecutionDetail detail={work.detail} refresh={work.refreshDetail} busy={work.busy} canReverse={false} />
+      <ExecutionDetail detail={work.detail} refresh={work.refreshDetail} busy={work.busy} canReverse={false} stale={work.readStale} />
       {work.pending && <div className="pending-panel"><h3>Yêu cầu đã lưu trên máy</h3><code>{work.pending.key}</code>
         <p>Giữ nguyên khóa để tra cứu. Không tự gửi lại khi chưa xác định kết quả.</p>
         <button className="secondary" onClick={work.resolve} disabled={work.busy}>Tra cứu yêu cầu đã lưu</button>

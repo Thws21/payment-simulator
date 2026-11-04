@@ -67,7 +67,7 @@ export default function RetailWorkbench() {
     </div>
     </form>
       <section className="card transaction-result"><div className="panel-heading"><div><span className="section-label">Theo dõi & tra cứu</span><h2>Kết quả giao dịch</h2></div><span className="panel-meta">Chỉ đọc trạng thái</span></div>
-        <ExecutionDetail detail={work.detail} refresh={work.refreshDetail} onCashOutcome={work.recordCash} onReversal={work.reverse} onSelect={work.select} busy={work.busy} canReverse={work.canCreate} />
+        <ExecutionDetail detail={work.detail} refresh={work.refreshDetail} onCashOutcome={work.recordCash} onReversal={work.reverse} onSelect={work.select} busy={work.busy} canReverse={work.canCreate} stale={work.readStale} />
         {work.pending && <div className="pending-panel">
           <h3>Yêu cầu đã lưu trên máy</h3><code>{work.pending.key}</code>
           <p>{work.pending.completed

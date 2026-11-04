@@ -1,11 +1,7 @@
 const storageKey = (userId) => `acq-retail-pending:${userId}`;
-// Chỉ lưu dữ liệu đủ để tra cứu; không sao chép toàn bộ request hoặc ghi chú tự do vào trình duyệt.
-const safeBodyKeys = ["environment", "transactionType", "sourceProfileId", "terminalId", "cardInputId",
-  "amountMinor", "currency", "sourceInputMethod", "originalExecutionId"];
+// Chỉ giữ reference để GET lại; không lưu command, tiền, thẻ hoặc dữ liệu trả về.
 function safePending(value) {
   return { key: value.key,
-    body: Object.fromEntries(safeBodyKeys.filter((key) => typeof value.body?.[key] === "string")
-      .map((key) => [key, value.body[key]])),
     executionId: typeof value.executionId === "string" ? value.executionId : null,
     completed: value.completed === true, rejected: value.rejected === true, lookupNotFound: value.lookupNotFound === true };
 }
@@ -14,7 +10,7 @@ export function loadPending(userId) {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw);
-    if (typeof value?.key !== "string" || !value.body || typeof value.body !== "object" || Array.isArray(value.body)) throw new Error();
+    if (typeof value?.key !== "string" || !value.key.trim()) throw new Error();
     const safe = safePending(value);
     // Giữ nguyên khóa đang chờ khi làm sạch dữ liệu cũ; không tạo lại hoặc tự gửi yêu cầu.
     if (JSON.stringify(safe) !== raw) localStorage.setItem(storageKey(userId), JSON.stringify(safe));

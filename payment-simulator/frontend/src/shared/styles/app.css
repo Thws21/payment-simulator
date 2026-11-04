@@ -67,3 +67,11 @@ footer{grid-column:2;text-align:left;color:var(--muted);font-size:12px;padding:1
 .pos-review p{overflow-wrap:anywhere}.store-flow{margin-bottom:var(--gap)}
 @media(max-width:1023px){.store-panels{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.pos-hardware{padding:16px}.pos-display{padding:16px}.pos-review button,.swipe-slot button{width:100%;margin-right:0}}
+.execution-receipt{max-width:480px;background:var(--raised);border:1px solid var(--border);padding:24px;margin-top:16px;border-radius:8px}.execution-receipt header{display:block;background:none;padding:0}.execution-receipt header p{margin:8px 0}.execution-receipt dl{grid-template-columns:120px minmax(0,1fr)}.receipt-outcome{font-weight:600}
+@media print{
+  body:has(.execution-receipt) *{display:none!important}
+  body:has(.execution-receipt) :has(.execution-receipt),body:has(.execution-receipt) .execution-receipt,body:has(.execution-receipt) .execution-receipt *{display:revert!important}
+  body:has(.execution-receipt) :has(.execution-receipt){padding:0!important;margin:0!important;border:0!important;box-shadow:none!important;background:white!important}
+  .execution-receipt{max-width:80mm;margin:0;padding:8mm;border:0;border-radius:0;color:#111;background:white}
+  body:has(.execution-receipt) .execution-receipt .no-print{display:none!important}body:has(.execution-receipt) .execution-receipt dl{display:grid!important;grid-template-columns:28mm minmax(0,1fr)}
+}

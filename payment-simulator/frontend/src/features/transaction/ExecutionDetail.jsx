@@ -1,9 +1,11 @@
 import { formatDate, formatMoney } from "../../shared/utils/format";
 import ExecutionActions from "./ExecutionActions";
+import Receipt from "../pos/Receipt";
 
-export default function ExecutionDetail({ detail, refresh, onCashOutcome, onReversal, onSelect, busy, canReverse = true }) {
+export default function ExecutionDetail({ detail, refresh, onCashOutcome, onReversal, onSelect, busy, canReverse = true, stale = false }) {
   if (!detail) return <div className="empty-state"><svg viewBox="0 0 40 48" aria-hidden="true"><path d="M8 3h24v41l-4-3-4 3-4-3-4 3-4-3-4 3V3Zm6 10h12m-12 7h12m-12 7h7" /></svg><div><h3>Chưa có giao dịch được chọn</h3><p>Chọn một giao dịch trong lịch sử hoặc tạo yêu cầu để xem kết quả.</p></div></div>;
   return <>
+    {stale && <p className="notice">Chưa cập nhật được trạng thái. Thông tin dưới đây thuộc lần đọc thành công gần nhất.</p>}
     <div className={`outcome ${detail.businessOutcome === "APPROVED" || detail.reversalOutcome === "ACKNOWLEDGED" ? "approved" : ""}`}>{detail.reversalOutcome || detail.businessOutcome}</div>
     {detail.transactionType === "REVERSAL" && <p>Đây là kết quả nhận/xử lý bản tin Reversal; không xác nhận đã hoàn tiền. Giao dịch gốc giữ kết quả riêng.</p>}
     <p>{detail.reversalOutcome === "ACKNOWLEDGED" ? "Bản tin Reversal được xác nhận."
@@ -45,6 +47,7 @@ export default function ExecutionDetail({ detail, refresh, onCashOutcome, onReve
     <h3>Timeline</h3><ol>{(detail.timeline || []).map((event, index) =>
       <li key={index}>{event.eventType}<small>{formatDate(event.occurredAt)}</small></li>)}</ol>
     {refresh && <button className="secondary" onClick={refresh}>Đọc lại trạng thái</button>}
+    <Receipt key={`receipt-${detail.executionId}`} detail={detail} stale={stale} />
     <details><summary>Snapshot đã lọc dữ liệu</summary><pre>{JSON.stringify(detail.requestSnapshot, null, 2)}</pre></details>
   </>;
 }

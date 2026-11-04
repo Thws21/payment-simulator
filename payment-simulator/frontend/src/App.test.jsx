@@ -9,7 +9,8 @@ let server;
 const body = { environment: "MOCK", transactionType: "RETAIL", sourceProfileId: "profile",
   terminalId: "terminal", amountMinor: "500000", currency: "VND", sourceInputMethod: "MANUAL", note: null };
 const storageKey = "acq-retail-pending:tester-id";
-const reply = (data, status = 200) => ({ ok: status < 400, status, json: async () => data });
+// Mỗi lần decode HTTP tạo snapshot mới; tránh fixture server sửa ngầm bản đọc đã giao cho client.
+const reply = (data, status = 200) => ({ ok: status < 400, status, json: async () => JSON.parse(JSON.stringify(data)) });
 
 beforeEach(() => {
   localStorage.clear();
@@ -47,10 +48,12 @@ beforeEach(() => {
     if (url.endsWith("/executions/resolve")) return reply({
       errorCode: server.resolveStatus === 410 ? "SUBMISSION_CLOSED" : "SUBMISSION_NOT_FOUND_YET", message: "Kết quả tra cứu",
     }, server.resolveStatus);
+    if (url.includes("/submissions/")) return reply({ errorCode: server.resolveStatus === 410 ? "SUBMISSION_CLOSED" : "SUBMISSION_NOT_FOUND_YET", message: "Kết quả tra cứu" }, server.resolveStatus);
     if (url.endsWith("/cash-outcome")) {
       server.cashWrites.push(input);
       const execution = server.executions.find((item) => url.includes(item.executionId));
       execution.cashOutcome = input.cashOutcome;
+      execution.version++;
       execution.actions.recordCashOutcome.allowed = false;
       execution.actions.requestReversal.allowed = input.cashOutcome === "NOT_DISPENSED";
       return reply({ ...execution });
@@ -58,7 +61,7 @@ beforeEach(() => {
     if (url.endsWith("/reversals")) {
       server.reversals.push({ key: options.headers["Idempotency-Key"], body: input });
       const original = server.executions.find((item) => url.includes(item.executionId));
-      const execution = { executionId: "reversal-1", transactionType: "REVERSAL", originalExecutionId: original.executionId,
+      const execution = { executionId: "reversal-1", version: 1, transactionType: "REVERSAL", originalExecutionId: original.executionId,
         deliveryStatus: "RESPONSE_RECEIVED", businessOutcome: null, reversalOutcome: "ACKNOWLEDGED", requestSnapshot: original.requestSnapshot, timeline: [] };
       server.executions.push(execution); original.reversalExecutionId = execution.executionId;
       return reply(execution, 202);
@@ -67,6 +70,7 @@ beforeEach(() => {
       server.creates.push({ key: options.headers["Idempotency-Key"], body: input });
       const execution = {
         transactionType: input.transactionType,
+        version: 1,
         executionId: `tx-${server.creates.length}`, deliveryStatus: server.mode === "waiting" ? "WAITING_RESPONSE" : "RESPONSE_RECEIVED",
         businessOutcome: server.mode === "waiting" ? "UNKNOWN" : "APPROVED", reviewStatus: "NONE", responseCode: "00",
         requestSnapshot: { amount: { minor: input.amountMinor }, configuration: { connector: server.iso ? "ACQ_ISO8583_LAB_V1" : "MOCK_JSON" } }, timeline: [],
@@ -82,6 +86,7 @@ beforeEach(() => {
     if (url.includes("/executions?")) return reply({ content: server.executions, totalPages: 1, totalElements: server.executions.length });
     const id = url.split("/").at(-1);
     const execution = server.executions.find((value) => value.executionId === id);
+    if (execution && server.expireNextRead) { server.expireNextRead = false; return reply({ errorCode: "UNAUTHORIZED", message: "Phiên hết hạn" }, 401); }
     if (execution) return reply(execution);
     throw new Error(`API ngoài kịch bản test: ${url}`);
   }));
@@ -110,6 +115,18 @@ async function send(user, button = "Xem lại và xác nhận →") {
   await user.click(screen.getByRole("button", { name: "Xác nhận gửi", exact: true }));
 }
 describe("Luồng một app với các module route", () => {
+  it("explicit logout removes the actor browser reference", async () => {
+    localStorage.setItem(storageKey, JSON.stringify({ key: "logout-key", executionId: null }));
+    const user = await open(); await screen.findByText("logout-key"); await user.click(screen.getByRole("button", { name: "Đăng xuất", exact: true }));
+    expect(localStorage.getItem(storageKey)).toBeNull();
+  });
+  it("session expiry retains the reference for login and read-only recovery", async () => {
+    server.expireNextRead = true; const user = await open(); await send(user);
+    await screen.findByRole("button", { name: "Đăng nhập", exact: true }); const pending = JSON.parse(localStorage.getItem(storageKey));
+    expect(pending.executionId).toBe("tx-1"); await user.type(screen.getByLabelText("Mật khẩu"), "UiTestOnly123!");
+    await user.click(screen.getByRole("button", { name: "Đăng nhập", exact: true })); await screen.findByText("tx-1");
+    expect(server.creates).toHaveLength(1); expect(JSON.parse(localStorage.getItem(storageKey)).key).toBe(pending.key);
+  });
   it("Cash TCP chuẩn bị fixture theo nghiệp vụ và không gửi mockScenario kể cả Reversal", async () => {
     server.iso=true;
     const user=await open("/pos/cash");
@@ -157,7 +174,8 @@ describe("Luồng một app với các module route", () => {
     expect(server.reversals[0].body.reversalReason).toBe("CASH_NOT_DISPENSED");
     expect(server.executions[0].businessOutcome).toBe("APPROVED");
     expect(server.executions[0].cashOutcome).toBe("NOT_DISPENSED");
-    expect(JSON.parse(localStorage.getItem(storageKey)).body.originalExecutionId).toBe("tx-1");
+    expect(JSON.parse(localStorage.getItem(storageKey)).executionId).toBe("reversal-1");
+    expect(JSON.parse(localStorage.getItem(storageKey)).body).toBeUndefined();
   });
   it("Balance không nhập số tiền; dữ liệu hỏng không hiển thị như số dư 0", async () => {
     const user = await open("/mobile/balance");
@@ -227,7 +245,7 @@ describe("Luồng một app với các module route", () => {
     await screen.findByRole("button", { name: "Bắt đầu giao dịch mới" });
     server.loseCreateResponse = true;
     await send(user, "Tạo giao dịch mới →");
-    await screen.findByText("Gateway không nhận được phản hồi");
+    await screen.findByText(/Chưa xác định tiếp nhận/);
     expect(screen.queryByText("tx-1")).toBeNull();
     expect(screen.queryByText("Giao dịch được chấp nhận.")).toBeNull();
     const pending = JSON.parse(localStorage.getItem(storageKey));

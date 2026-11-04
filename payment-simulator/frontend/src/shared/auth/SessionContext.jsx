@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { request } from "../services/api";
+import { persistPending } from "../services/pendingSubmission";
 
 const SessionContext = createContext(null);
 export function SessionProvider({ children }) {
@@ -16,7 +17,11 @@ export function SessionProvider({ children }) {
     const value = await request("/auth/login", { method: "POST", body: { username, password } });
     setSession(value);
   }, []);
-  const logout = useCallback(() => setSession(null), []);
+  const logout = useCallback(() => {
+    // Đăng xuất chủ động xóa reference; 401 vẫn giữ key để đăng nhập và tra cứu lại.
+    try { if (session?.user?.id) persistPending(session.user.id, null); }
+    finally { setSession(null); }
+  }, [session?.user?.id]);
   const value = useMemo(() => ({ user: session?.user, call, login, logout }), [session, call, login, logout]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

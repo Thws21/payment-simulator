@@ -2,159 +2,120 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "../../shared/auth/SessionContext";
 import { errorMessage } from "../../shared/services/api";
 import { loadPending, persistPending } from "../../shared/services/pendingSubmission";
-import { FINISHED } from "../../shared/constants/execution";
+import { isResolved } from "../../shared/constants/execution";
+import { useExecution, readBackoff } from "../executions/useExecution";
+import { submit } from "../executions/submission";
 
+function restored(actorId) {
+  try { return { actorId, pending: loadPending(actorId), error: "" }; }
+  catch (error) { return { actorId, pending: null, error: error.message }; }
+}
 export function useRetail(transactionType = "RETAIL", { loadCatalog = true } = {}) {
-  const { user, call } = useSession();
-  const [initial] = useState(() => {
-    try { return { pending: loadPending(user.id) }; }
-    catch (error) { return { pending: null, error: error.message }; }
-  });
-  const [pending, setPending] = useState(initial.pending);
-  const [message, setMessage] = useState(initial.error || "");
-  const [busy, setBusy] = useState(false);
-  const [catalog, setCatalog] = useState({ profiles: [], terminals: [] });
-  const [detail, setDetail] = useState(null);
-  const [selectedId, setSelectedId] = useState(initial.pending?.executionId || null);
-  const operation = useRef(false);
-  const selected = useRef(selectedId);
-  selected.current = selectedId;
-
-  const save = useCallback((value) => {
-    persistPending(user.id, value);
-    setPending(value);
-  }, [user.id]);
-  const act = useCallback(async (action) => {
-    // Ref chặn cả hai lần click xảy ra trước khi React kịp render nút disabled.
-    if (operation.current) return;
-    operation.current = true; setBusy(true); setMessage("");
+  const { user, call } = useSession(), actorId = user.id;
+  const actor = useRef(actorId); actor.current = actorId;
+  const [stored, setStored] = useState(() => restored(actorId));
+  const pending = stored.actorId === actorId ? stored.pending : null;
+  const storageError = stored.actorId === actorId ? stored.error : "";
+  const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [catalog, setCatalog] = useState({ profiles: [], terminals: [] });
+  const [selection, setSelection] = useState(() => ({ actorId, id: pending?.executionId || null }));
+  const selectedId = selection.actorId === actorId ? selection.id : null;
+  const operation = useRef(null);
+  useEffect(() => {
+    if (stored.actorId !== actorId) { setStored(restored(actorId)); setSelection({ actorId, id: null }); setMessage(""); setBusy(false); operation.current = null; }
+  }, [actorId, stored.actorId]);
+  const save = useCallback(value => {
+    persistPending(actorId, value);
+    if (actor.current === actorId) setStored({ actorId, pending: value, error: "" });
+  }, [actorId]);
+  const select = useCallback(id => setSelection({ actorId, id }), [actorId]);
+  const act = useCallback(async action => {
+    if (operation.current?.actorId === actorId) return false;
+    const token = { actorId }; operation.current = token; setBusy(true); setMessage("");
     try { return await action(); }
-    catch (error) { setMessage(errorMessage(error)); }
-    finally { operation.current = false; setBusy(false); }
-  }, []);
-
-  const lookup = useCallback(async () => {
-    const saved = loadPending(user.id);
-    if (!saved) return;
+    catch (error) { if (actor.current === actorId) setMessage(errorMessage(error)); return false; }
+    finally { if (operation.current === token) { operation.current = null; if (actor.current === actorId) setBusy(false); } }
+  }, [actorId]);
+  const observed = useCallback(result => {
+    const current = loadPending(actorId);
+    if (actor.current !== actorId || current?.executionId !== result.executionId) return;
+    const completed = isResolved(result);
+    if (current.completed !== completed) save({ ...current, completed });
+  }, [actorId, save]);
+  const tracked = useExecution(pending?.executionId, { onUpdate: observed });
+  const selected = useExecution(selectedId && selectedId !== pending?.executionId ? selectedId : null);
+  const viewing = selectedId && selectedId !== pending?.executionId ? selected : tracked;
+  const detail = viewing.data;
+  const lookup = useCallback(async signal => {
+    const saved = loadPending(actorId); if (!saved) return true;
+    if (saved.executionId) { if (actor.current === actorId) select(saved.executionId); return true; }
     try {
-      const result = saved.executionId ? { executionId: saved.executionId }
-        : await call("/executions/resolve", { method: "POST", key: saved.key });
-      save({ ...saved, executionId: result.executionId, lookupNotFound: false });
-      setSelectedId(result.executionId);
+      const result = await call(`/submissions/${encodeURIComponent(saved.key)}`, { signal });
+      if (signal?.aborted || actor.current !== actorId || loadPending(actorId)?.key !== saved.key) return true;
+      if (typeof result?.executionId !== "string" || !result.executionId) throw new Error("Chưa xác minh được tham chiếu tiếp nhận.");
+      save({ ...saved, executionId: result.executionId, completed: false, lookupNotFound: false }); select(result.executionId); setMessage("Đã tìm thấy yêu cầu. Đang đọc kết quả từ ACQ."); return true;
     } catch (error) {
-      if (error.status === 410 && error.code === "SUBMISSION_CLOSED") {
-        save(null); setMessage("Khóa cũ đã được backend khép. Có thể tạo giao dịch mới.");
-      } else if (error.status === 404 && error.code === "SUBMISSION_NOT_FOUND_YET") {
-        save({ ...saved, lookupNotFound: true });
-        setMessage("Chưa tìm thấy execution. Tra cứu tiếp hoặc khép khóa tại backend để mở lại form.");
-      } else throw error;
+      if (signal?.aborted || actor.current !== actorId || loadPending(actorId)?.key !== saved.key) return true;
+      if (error.status === 410 && error.code === "SUBMISSION_CLOSED") { save(null); setMessage("Khóa cũ đã được backend khép. Có thể tạo ý định mới."); return true; }
+      if (error.status === 404 && error.code === "SUBMISSION_NOT_FOUND_YET") {
+        if (!saved.lookupNotFound) save({ ...saved, lookupNotFound: true });
+        setMessage("Chưa xác định tiếp nhận. Giữ nguyên khóa và tiếp tục tra cứu; không gửi lại giao dịch."); return false;
+      }
+      throw error;
     }
-  }, [call, save, user.id]);
-
+  }, [actorId, call, save, select]);
+  useEffect(() => {
+    if (!pending || pending.executionId || pending.rejected || busy || storageError) return;
+    const controller = new AbortController(); let timer, failures = 0;
+    async function poll() {
+      try { if (!await lookup(controller.signal) && !controller.signal.aborted) timer = setTimeout(poll, readBackoff(0)); }
+      catch (error) { if (!controller.signal.aborted && actor.current === actorId) { setMessage(errorMessage(error)); timer = setTimeout(poll, readBackoff(++failures)); } }
+    }
+    poll(); return () => { controller.abort(); clearTimeout(timer); };
+  }, [pending?.key, pending?.executionId, pending?.rejected, busy, storageError, lookup, actorId]);
   useEffect(() => {
     if (!loadCatalog) return;
-    const controller = new AbortController();
-    Promise.all([
-      call("/master-data/profiles?environment=MOCK", { signal: controller.signal }),
-      call(`/master-data/terminals?environment=MOCK&transactionType=${transactionType}`, { signal: controller.signal }),
-    ]).then(([profiles, terminals]) => {
-      if (!controller.signal.aborted) setCatalog({ profiles, terminals });
-    }).catch((error) => { if (!controller.signal.aborted) setMessage(errorMessage(error)); });
+    const controller = new AbortController(); setCatalog({ profiles: [], terminals: [] });
+    Promise.all([call("/master-data/profiles?environment=MOCK", { signal: controller.signal }), call(`/master-data/terminals?environment=MOCK&transactionType=${transactionType}`, { signal: controller.signal })])
+      .then(([profiles, terminals]) => { if (!controller.signal.aborted) setCatalog({ profiles, terminals }); })
+      .catch(error => { if (!controller.signal.aborted) setMessage(errorMessage(error)); });
     return () => controller.abort();
   }, [call, transactionType, loadCatalog]);
-  useEffect(() => { if (initial.pending) act(lookup); }, [initial, act, lookup]);
-
-  // Poll yêu cầu đang xử lý độc lập với giao dịch đang xem trong lịch sử.
-  useEffect(() => {
-    const id = pending?.executionId;
-    if (!id || pending.completed) return;
-    const controller = new AbortController();
-    let timer;
-    async function poll() {
-      try {
-        const result = await call(`/executions/${id}`, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        if (!selected.current || selected.current === id) setDetail(result);
-        const current = loadPending(user.id);
-        if (current?.key !== pending.key) return;
-        if (FINISHED.has(result.deliveryStatus)) save({ ...current, completed: true });
-        else timer = setTimeout(poll, 1000);
-      } catch (error) { if (!controller.signal.aborted) setMessage(errorMessage(error)); }
-    }
-    poll();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [pending?.executionId, pending?.completed, pending?.key, call, save, user.id]);
-  useEffect(() => {
-    if (!selectedId) return;
-    const controller = new AbortController();
-    let timer;
-    async function readSelected() {
-      try {
-        const result = await call(`/executions/${selectedId}`, { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        setDetail(result);
-        // Timeout không phải kết quả cuối: tiếp tục đọc để nhận phản hồi muộn khi còn xem giao dịch.
-        if (["TIMED_OUT", "SENT_UNKNOWN"].includes(result.deliveryStatus)) timer = setTimeout(readSelected, 2000);
-      } catch (error) { if (!controller.signal.aborted) setMessage(errorMessage(error)); }
-    }
-    readSelected();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [selectedId, pending?.completed, call]);
-
-  const canCreate = !initial.error && !busy && (!pending || pending.completed || pending.rejected);
-  async function send(body, path = "/executions", wireBody = body) {
+  const canCreate = !storageError && !busy && (!pending || pending.rejected || isResolved(tracked.data));
+  function send(body, path = "/executions", wireBody = body) {
     return act(async () => {
-      // Luôn kiểm tra lại storage trước khi tạo khóa mới, dùng chung giữa route POS và Mobile.
-      const previous = loadPending(user.id);
-      if (previous && !previous.completed && !previous.rejected) {
-        setPending(previous); throw new Error("Còn yêu cầu chưa xác định. Hãy tra cứu trước.");
-      }
-      const submission = { key: crypto.randomUUID(), body, executionId: null, completed: false };
-      save(submission);
-      // Yêu cầu mới chưa có kết quả: không để APPROVED của lần trước dưới nhãn kết quả hiện tại.
-      setSelectedId(null);
-      setDetail(null);
+      const previous = loadPending(actorId);
+      if (previous && !previous.rejected && !(previous.executionId === tracked.data?.executionId && isResolved(tracked.data))) throw new Error("Còn yêu cầu chưa xác định. Hãy tra cứu trước.");
+      const submission = { key: crypto.randomUUID(), executionId: null, completed: false };
+      save(submission); select(null);
       try {
-        const response = await call(path, { method: "POST", key: submission.key, body: wireBody });
-        save({ ...submission, executionId: response.executionId });
-        setSelectedId(response.executionId);
+        const result = await submit(wireBody, submission.key, call, path);
+        if (loadPending(actorId)?.key === submission.key) {
+          save({ ...submission, executionId: result.executionId });
+          if (actor.current === actorId) select(result.executionId);
+        }
+        return result;
       } catch (error) {
-        if ([400, 422].includes(error.status)) save({ ...submission, rejected: true });
+        if ([400, 422].includes(error.status) && loadPending(actorId)?.key === submission.key) save({ ...submission, rejected: true });
         throw error;
       }
     });
   }
   function closeSubmission() {
     return act(async () => {
-      const saved = loadPending(user.id);
-      if (!saved || saved.executionId || !saved.lookupNotFound) return;
+      const saved = loadPending(actorId); if (!saved || saved.executionId || !saved.lookupNotFound) return;
       const result = await call("/executions/close-submission", { method: "POST", key: saved.key });
-      if (result.status === "CLOSED_WITHOUT_EXECUTION") {
-        save(null); setMessage("Backend đã khép khóa cũ. Bạn có thể tạo giao dịch mới.");
-      } else if (result.status === "EXECUTION_EXISTS") {
-        save({ ...saved, executionId: result.executionId, lookupNotFound: false });
-        setSelectedId(result.executionId);
-      } else throw new Error("Chưa có xác nhận khép khóa.");
+      if (actor.current !== actorId || loadPending(actorId)?.key !== saved.key) return;
+      if (result.status === "CLOSED_WITHOUT_EXECUTION") { save(null); setMessage("Backend đã khép khóa cũ. Có thể tạo ý định mới."); }
+      else if (result.status === "EXECUTION_EXISTS") { save({ ...saved, executionId: result.executionId, completed: false, lookupNotFound: false }); select(result.executionId); }
+      else throw new Error("Chưa có xác nhận khép khóa.");
     });
   }
-  function clear() {
-    if (pending?.completed || pending?.rejected) { save(null); setMessage(""); setSelectedId(null); setDetail(null); }
-  }
-  async function refreshDetail() {
-    return act(async () => {
-      if (!selectedId) return;
-      const result = await call(`/executions/${selectedId}`);
-      setDetail(result);
-      if (pending?.executionId === selectedId) save({ ...pending, completed: FINISHED.has(result.deliveryStatus) });
-    });
-  }
-  return { pending, busy, message, catalog, detail, canCreate, send, clear, closeSubmission,
-    reverse: (id, reversalReason, mockScenario) => send({ transactionType: "REVERSAL", originalExecutionId: id, reversalReason, mockScenario },
-      `/executions/${id}/reversals`, { reversalReason, mockScenario }),
-    recordCash: (id, cashOutcome) => act(async () => {
-      const result = await call(`/executions/${id}/cash-outcome`, { method: "POST", body: { cashOutcome } });
-      setSelectedId(id); setDetail(result);
-    }),
-    prepareCardInput: (body) => act(() => call("/card-inputs", { method: "POST", body })),
-    resolve: () => act(lookup), select: setSelectedId, refreshDetail };
+  function clear() { if (pending?.rejected || isResolved(tracked.data)) { save(null); select(null); setMessage(""); } }
+  return { pending, busy, message: storageError || message || viewing.error, readStale: !!viewing.error, catalog, detail, canCreate, send, clear, closeSubmission, select,
+    resolve: () => act(() => lookup()), refreshDetail: () => act(() => viewing.refresh()),
+    reverse: (id, reversalReason, mockScenario) => send({ transactionType: "REVERSAL", originalExecutionId: id, reversalReason, mockScenario }, `/executions/${id}/reversals`, { reversalReason, mockScenario }),
+    recordCash: (id, cashOutcome) => act(async () => { const result = await call(`/executions/${id}/cash-outcome`, { method: "POST", body: { cashOutcome } });
+      if (actor.current !== actorId) return; (id === pending?.executionId ? tracked : selected).accept(result); select(id); }),
+    prepareCardInput: body => act(() => call("/card-inputs", { method: "POST", body })),
+  };
 }

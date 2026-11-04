@@ -47,7 +47,7 @@ export default function MockBusinessWorkbench({ transactionType }) {
         <button disabled={!work.canCreate || !work.catalog.terminals.length || !work.catalog.profiles.length || !options.data}>Xem lại yêu cầu</button>
       </form>
     </section><section className="card"><h3>Kết quả giao dịch</h3>
-      <ExecutionDetail detail={work.detail} refresh={work.refreshDetail} onCashOutcome={work.recordCash} onReversal={work.reverse} onSelect={work.select} busy={work.busy} canReverse={work.canCreate} />
+      <ExecutionDetail detail={work.detail} refresh={work.refreshDetail} onCashOutcome={work.recordCash} onReversal={work.reverse} onSelect={work.select} busy={work.busy} canReverse={work.canCreate} stale={work.readStale} />
       {work.pending && <div className="pending-panel"><h3>Yêu cầu đã lưu trên máy</h3><code>{work.pending.key}</code>
         <p>Giữ khóa để tra cứu; không tự gửi lại hoặc tự Reversal khi chưa rõ kết quả.</p>
         <button disabled={work.busy} onClick={work.resolve}>Tra cứu yêu cầu đã lưu</button>

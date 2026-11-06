@@ -29,6 +29,7 @@ services:
       dockerfile: backend/Dockerfile
     environment:
       DB_URL: jdbc:postgresql://db:5432/acq_simulator
+      ACQ_LAB_CONNECTION_VERSION_ID: 60000000-0000-0000-0000-000000000013
       DB_USER: acq
       DB_PASSWORD: AcceptanceDbOnly123!
       ACQ_JWT_SECRET: acceptance-only-jwt-secret-with-at-least-32-bytes

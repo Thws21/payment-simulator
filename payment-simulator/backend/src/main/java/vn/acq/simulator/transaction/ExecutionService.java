@@ -63,7 +63,7 @@ public class ExecutionService {
             }
             if(repository.closed(user,key))
                 throw new ApiException(409,"SUBMISSION_CLOSED","Khóa yêu cầu đã khép; không thể tạo execution bằng khóa này");
-            if(!"RETAIL".equals(request.transactionType()))return createMockBusiness(user,key,hash,request,body);
+            if(!"RETAIL".equals(request.transactionType()))return createBusiness(user,key,hash,request,body);
             // Kiểm tra danh mục sau khi tìm lần cũ: vô hiệu hóa POS không làm mất khả năng phục hồi.
             vn.acq.simulator.transaction.port.CardInputResolver.Source prepared = request.cardInputId()==null?null:
                 cardInputs.resolve(user,request.cardInputId(),request.terminalId(),request.transactionType());
@@ -76,7 +76,12 @@ public class ExecutionService {
             if(bindings.isEmpty()) throw new ApiException(422,"CONFIGURATION_MISSING","Chưa có cấu hình MOCK Retail hoạt động");
             var terminal=terminals.getFirst();var binding=bindings.getFirst();
             var settings=(Map<?,?>)decode(binding.get("settings"));
+            if(!Set.of("ISO8583_TCP_LAB","NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1","SOURCE_RETAIL_DEMONSTRATION_V1","SOURCE_RETAIL_EXTERNAL_V1").contains(Objects.toString(settings.get("connector"),"")))
+                throw new ApiException(422,"TCP_CONNECTOR_REQUIRED","Chỉ hỗ trợ kết nối TCP cho giao dịch mới");
             boolean napas=Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(settings.get("connector"));
+            if(!napas&&!RetailHandler.source(settings)
+                    &&(prepared==null||!"MAGSTRIPE_FIXTURE".equals(prepared.snapshot().get("captureMode"))||!"NO_PIN".equals(prepared.snapshot().get("pinMode"))))
+                throw new ApiException(422,"NAPAS_CARD_SOURCE_REQUIRED","Giao dịch TCP cần nguồn thẻ từ fixture NO_PIN");
             if(RetailHandler.source(settings)){
                 if(prepared==null||!"MAGSTRIPE_FIXTURE".equals(prepared.snapshot().get("captureMode"))||!"NO_PIN".equals(prepared.snapshot().get("pinMode")))
                     throw new ApiException(422,"SOURCE_RETAIL_CARD_REQUIRED","Retail source demo cần nguồn thẻ từ fixture đã chuẩn bị");
@@ -111,35 +116,35 @@ public class ExecutionService {
             return exponent.isNumber()&&exponent.decimalValue().signum()==0;
         }catch(com.fasterxml.jackson.core.JsonProcessingException invalid){return false;}
     }
-    private Submission createMockBusiness(UUID user,String key,String hash,Create request,Map<String,Object> body){
+    private Submission createBusiness(UUID user,String key,String hash,Create request,Map<String,Object> body){
         var prepared=request.cardInputId()==null?null:cardInputs.resolve(user,request.cardInputId(),request.terminalId(),request.transactionType());
         var profiles=repository.activeProfiles(prepared==null?request.sourceProfileId():prepared.profileId());
-        var terminals=repository.activeMockTerminals(request.terminalId(),request.transactionType());
+        var terminals=repository.activeBusinessTerminals(request.terminalId(),request.transactionType());
         if(profiles.isEmpty()||terminals.isEmpty())throw new ApiException(422,"MASTER_DATA_UNAVAILABLE","Nguồn thử hoặc terminal không hỗ trợ nghiệp vụ");
         var bindings=repository.activeBindings(request.transactionType());
         if(bindings.isEmpty())throw new ApiException(422,"CONFIGURATION_MISSING","Chưa có cấu hình nghiệp vụ hoạt động");
         var binding=bindings.getFirst();var settings=(Map<?,?>)decode(binding.get("settings"));
         boolean tcp="ACQ_ISO8583_LAB_V1".equals(settings.get("connector"));
-        if(!tcp&&!"MOCK_JSON".equals(settings.get("connector")))throw new ApiException(422,"SECURITY_PROVIDER_REQUIRED","Profile chưa hỗ trợ nghiệp vụ");
+        if(!tcp)throw new ApiException(422,"TCP_CONNECTOR_REQUIRED","Nghiệp vụ cần profile TCP tương thích");
         if(tcp){
             if(!Boolean.FALSE.equals(settings.get("requiresPin"))||!Boolean.FALSE.equals(settings.get("requiresMac")))throw new ApiException(422,"SECURITY_PROVIDER_REQUIRED","Profile yêu cầu PIN/MAC chưa triển khai");
             if(request.mockScenario()!=null)throw new ApiException(400,"SCENARIO_CONTROL_AT_SIMULATOR","Kịch bản TCP cấu hình tại Go");
             if(prepared==null||!"MAGSTRIPE_FIXTURE".equals(prepared.snapshot().get("captureMode"))||!"NO_PIN".equals(prepared.snapshot().get("pinMode")))throw new ApiException(422,"NAPAS_CARD_SOURCE_REQUIRED","Cần thẻ từ fixture NO_PIN");
             var terminal=terminals.getFirst();
             if(!terminal.get("communication_code").toString().matches("[ -~]{8}")||!Objects.toString(terminal.get("merchant_communication_code")==null?terminal.get("acceptor_communication_code"):terminal.get("merchant_communication_code"),"").matches("[ -~]{15}"))throw new ApiException(422,"NAPAS_TERMINAL_CONFIGURATION","Cần TID 8 và acceptor 15 byte");
-        }else if(prepared!=null)throw new ApiException(422,"INVALID_SOURCE","JSON mock dùng sourceProfileId");
-        var snapshot=snapshots.mockBusiness(request,profiles.getFirst(),terminals.getFirst(),binding,settings,(String)body.get("mockScenario"));
+        }
+        var snapshot=snapshots.business(request,profiles.getFirst(),terminals.getFirst(),binding,settings);
         if(tcp){snapshot.put("source",prepared.snapshot());snapshot.remove("simulation");}
-        UUID id=UUID.randomUUID();repository.insertMockBusiness(id,user,key,hash,request,(UUID)profiles.getFirst().get("id"),terminals.getFirst(),binding,encode(snapshot),body.get("note"));
+        UUID id=UUID.randomUUID();repository.insertBusiness(id,user,key,hash,request,(UUID)profiles.getFirst().get("id"),terminals.getFirst(),binding,encode(snapshot),body.get("note"));
         journal.event(id,"ACCEPTED",Map.of("environment","MOCK","transactionType",request.transactionType()));
         return new Submission(true,id);
     }
     public record Reversal(String reversalReason,String mockScenario){}
     public Submission reverse(UUID user,String rawKey,UUID originalId,Reversal request){
         if(request==null||request.reversalReason()==null)throw new ApiException(400,"INVALID_REVERSAL_REASON","Thiếu lý do Reversal");
-        String scenario=MockSubmission.scenario(request.mockScenario(),MockSubmission.BASIC);
+        if(request.mockScenario()!=null)throw new ApiException(400,"SCENARIO_CONTROL_AT_SIMULATOR","Kịch bản cấu hình tại TCP simulator");
         String key=keys.key(rawKey);
-        var body=new TreeMap<String,Object>();body.put("originalExecutionId",originalId.toString());body.put("reversalReason",request.reversalReason());body.put("mockScenario",scenario);
+        var body=new TreeMap<String,Object>();body.put("originalExecutionId",originalId.toString());body.put("reversalReason",request.reversalReason());body.put("mockScenario","APPROVED");
         String hash=keys.hash(body);
         return tx.execute(status->{
             repository.lockSubmission(user,key);
@@ -157,7 +162,7 @@ public class ExecutionService {
             var eligibility=reversalRules.eligibility(original,rules,repository.reversalId(originalId)!=null);
             if(!Boolean.TRUE.equals(eligibility.get("allowed")))throw new ApiException(409,eligibility.get("reasonCode").toString(),eligibility.get("reason").toString());
             String reason=reversalRules.reason(original,request.reversalReason());
-            var snapshot=snapshots.reversal(original,object(original.get("request_snapshot")),binding,rules,scenario);
+            var snapshot=snapshots.reversal(original,object(original.get("request_snapshot")),binding,rules);
             UUID id=UUID.randomUUID();repository.insertReversal(id,user,key,hash,original,reason,binding,encode(snapshot));
             journal.event(id,"ACCEPTED",Map.of("originalExecutionId",originalId,"automatic",false));
             journal.event(originalId,"REVERSAL_REQUESTED",Map.of("reversalExecutionId",id,"reason",reason,"actorId",user));
@@ -245,13 +250,16 @@ public class ExecutionService {
         return out;
     }
     public Map<String,Object> history(UUID user, boolean admin,String environment,String type,int page,int size){
+        return history(user,admin,environment,type,null,page,size);
+    }
+    public Map<String,Object> history(UUID user, boolean admin,String environment,String type,String terminalType,int page,int size){
         // Claim JWT có thể còn ADMIN sau khi hạ quyền; quyền hiện hành lấy từ DB.
         admin=access.canReadAll(user)&&admin;
-        if(page<0 || size<1 || size>100 || (environment!=null && !Set.of("MOCK","WAY4").contains(environment))
+        if((terminalType!=null && !Set.of("POS","ATM").contains(terminalType)) || page<0 || size<1 || size>100 || (environment!=null && !Set.of("MOCK","WAY4").contains(environment))
             || (type!=null && !Set.of("RETAIL","CASH","BALANCE_INQUIRY","REVERSAL").contains(type)))
             throw new ApiException(400,"INVALID_FILTER","Bộ lọc hoặc phân trang không hợp lệ");
-        long count=repository.count(user,admin,environment,type);
-        var rows=repository.history(user,admin,environment,type,page,size);
+        long count=repository.count(user,admin,environment,type,terminalType);
+        var rows=repository.history(user,admin,environment,type,terminalType,page,size);
         var content=rows.stream().map(r->{
             var out=response(r,user);out.put("amountMinor",r.get("amount_minor")==null?null:r.get("amount_minor").toString());
             out.put("currency",r.get("currency"));out.put("displayStatusLabel",Objects.toString(r.get("reversal_outcome"),Objects.toString(r.get("business_outcome")))+" / "+r.get("delivery_status"));

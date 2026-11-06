@@ -32,6 +32,13 @@ class ResponseMatcherTest {
     }
     @Autowired JdbcTemplate db;
     @Autowired ExecutionService service;
+    @Autowired vn.acq.simulator.cardinput.CardInputService cards;
+    ExecutionService.Create request(){
+        UUID owner=db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class);
+        UUID terminal=UUID.fromString("40000000-0000-0000-0000-000000000101");
+        UUID card=(UUID)cards.prepare(owner,new vn.acq.simulator.cardinput.CardInputService.Input("MOCK","RETAIL",terminal,"MAGSTRIPE_FIXTURE",UUID.fromString("20000000-0000-0000-0000-000000000101"),null,null,"NO_PIN")).get("cardInputId");
+        return new ExecutionService.Create("MOCK","RETAIL",null,terminal,"150000","VND",null,null,card);
+    }
     @Autowired ExecutionWorker worker;
     @Autowired ExecutionRepository repository;
     @Autowired ExecutionJournal journal;
@@ -39,8 +46,7 @@ class ResponseMatcherTest {
     @Autowired NapasCorrelation correlation;
     @Autowired vn.acq.simulator.transaction.port.BalanceResponseReader balances;
     UUID execution(String key){
-        UUID id=service.create(db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class),UUID.randomUUID().toString(),new ExecutionService.Create("MOCK","RETAIL",
-            UUID.fromString("20000000-0000-0000-0000-000000000001"),UUID.fromString("40000000-0000-0000-0000-000000000001"),"150000","VND",null,null)).id();
+        UUID id=service.create(db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class),UUID.randomUUID().toString(),request()).id();
         tx.executeWithoutResult(s->{repository.saveCorrelation(id,journal.encode(Map.of("verification",Map.of("key",key,"echo","original"))));repository.start(id,30000,true);});
         return id;
     }
@@ -109,7 +115,7 @@ class ResponseMatcherTest {
     @Test void sourceContextSurvivesNewMatcherAndSecretInstanceAfterTimeoutWithoutReplay(){
         var context=correlation.prepareSource("peer-a","retail-pos",SourceResponseMatchingTest.request(),SourceResponseMatchingTest.conditions(),Map.of());
         UUID user=db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class);
-        UUID id=service.create(user,UUID.randomUUID().toString(),new ExecutionService.Create("MOCK","RETAIL",UUID.fromString("20000000-0000-0000-0000-000000000001"),UUID.fromString("40000000-0000-0000-0000-000000000001"),"150000","VND",null,null)).id();
+        UUID id=service.create(user,UUID.randomUUID().toString(),request()).id();
         tx.executeWithoutResult(s->{repository.saveCorrelation(id,journal.encode(context.prepared()));repository.start(id,1,true);repository.timedOut(id);});
         var snapshot=db.queryForObject("SELECT request_snapshot::text FROM transaction_executions WHERE id=?",String.class,id);
         Instant deadline=db.queryForObject("SELECT response_deadline_at FROM transaction_executions WHERE id=?",java.sql.Timestamp.class,id).toInstant();

@@ -1,12 +1,13 @@
-param([ValidateSet('ISO','MOCK_JSON')][string]$Target='ISO',[switch]$LocalConnection)
+param([switch]$LocalConnection,[string]$ComposeFile='infra/retail-acceptance.compose.yaml')
+$Target='ISO'
 $ErrorActionPreference='Stop'
-$compose=Join-Path (Split-Path $PSScriptRoot -Parent) 'infra/iso-business-acceptance.compose.yaml'
+$project=Split-Path $PSScriptRoot -Parent
+$compose=Join-Path $project $ComposeFile
+$composeArgs=@()
+$envFile=Join-Path $project '.env'
+if((Split-Path $ComposeFile -Leaf) -eq 'compose.yaml' -and (Test-Path -LiteralPath $envFile)){$composeArgs+=@('--env-file',$envFile)}
 $version=if($LocalConnection){'60000000-0000-0000-0000-000000000012'}else{'60000000-0000-0000-0000-000000000013'}
-$values=if($Target -eq 'ISO'){
- "('RETAIL','$version','70000000-0000-0000-0000-000000000012'),('CASH','$version','70000000-0000-0000-0000-000000000013'),('BALANCE_INQUIRY','$version','70000000-0000-0000-0000-000000000014')"
-}else{
- "('RETAIL','60000000-0000-0000-0000-000000000001','70000000-0000-0000-0000-000000000001'),('CASH','60000000-0000-0000-0000-000000000009','70000000-0000-0000-0000-000000000009'),('BALANCE_INQUIRY','60000000-0000-0000-0000-000000000009','70000000-0000-0000-0000-000000000010')"
-}
+$values="('RETAIL','$version','70000000-0000-0000-0000-000000000012'),('CASH','$version','70000000-0000-0000-0000-000000000013'),('BALANCE_INQUIRY','$version','70000000-0000-0000-0000-000000000014')"
 $sql=@"
 BEGIN;
 LOCK TABLE active_configuration_bindings IN SHARE ROW EXCLUSIVE MODE;
@@ -16,5 +17,5 @@ UPDATE active_configuration_bindings b SET connection_version_id=v.connection::u
 FROM (VALUES $values) AS v(type,connection,template) WHERE b.environment='MOCK' AND b.transaction_type=v.type;
 COMMIT;
 "@
-$sql | docker compose -f $compose exec -T db psql -X -v ON_ERROR_STOP=1 -U acq -d acq_simulator
+$sql | docker compose @composeArgs -f $compose exec -T db psql -X -v ON_ERROR_STOP=1 -U acq -d acq_simulator
 if($LASTEXITCODE -ne 0){throw 'Chuyển binding thất bại, transaction đã rollback'}

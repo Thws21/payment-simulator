@@ -46,7 +46,7 @@ export default function PosFlow({ catalog, onConfirm, initialType = "RETAIL", on
     catch { sent.current = false; setStep("review"); setError("Chưa thể xác nhận thao tác. Kiểm tra yêu cầu đã lưu trước khi thử tiếp."); }
   }
   return <div className="store-flow">
-    <p className="store-notice">{catalog.environment} · {catalog.notice}</p>
+    <p className="store-notice">TCP lab · {catalog.environment} · {catalog.notice}</p>
     <div className="store-panels">
       <section className="card cashier-panel" aria-labelledby="cashier-title">
         <div className="panel-heading"><h2 id="cashier-title">Thu ngân</h2><span className="panel-meta">Quầy thanh toán</span></div>
@@ -82,7 +82,7 @@ export default function PosFlow({ catalog, onConfirm, initialType = "RETAIL", on
               {cards.map(c => <option key={c.id} value={c.id}>{c.displayName} · {c.maskedIdentifier}</option>)}
             </select></label>
             <div className="magstripe-card" draggable onDragStart={e => e.dataTransfer.setData("application/x-acq-card", selectedCard.id)}>
-              <span>Thẻ từ thử · MOCK</span><strong>{selectedCard?.displayName}</strong><span>{selectedCard?.maskedIdentifier}</span>
+              <span>Thẻ từ thử · TCP lab</span><strong>{selectedCard?.displayName}</strong><span>{selectedCard?.maskedIdentifier}</span>
             </div>
             <div className="swipe-slot" onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (e.dataTransfer.getData("application/x-acq-card") === selectedCard?.id) swipe(); }}>
               <span>Khe quẹt thẻ từ</span><button type="button" onClick={swipe} disabled={locked || !!reason}>Quẹt thẻ</button>

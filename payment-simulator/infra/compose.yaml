@@ -15,12 +15,23 @@ services:
       interval: 5s
       timeout: 5s
       retries: 15
+  mock:
+    image: golang:1.27
+    working_dir: /src/tools/retail-tcp-mock
+    volumes:
+      - ../:/src:ro
+      - go-mod:/go/pkg/mod
+      - go-cache:/root/.cache/go-build
+    command: [go, run, ., -addr, '0.0.0.0:12347', -profile, acq-iso-lab-v1, -persistent, -trace, -scenario, '${ISO_SCENARIO:-normal}', -response-code, '${ISO_RESPONSE_CODE:-00}']
+    ports:
+      - '127.0.0.1:12347:12347'
   backend:
     build:
       context: ..
       dockerfile: backend/Dockerfile
     environment:
       DB_URL: jdbc:postgresql://db:5432/acq_simulator
+      ACQ_LAB_CONNECTION_VERSION_ID: 60000000-0000-0000-0000-000000000013
       DB_USER: acq
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
       ACQ_JWT_SECRET: ${ACQ_JWT_SECRET:?Set ACQ_JWT_SECRET}
@@ -33,3 +44,5 @@ services:
         condition: service_healthy
 volumes:
   acq_pgdata:
+  go-mod:
+  go-cache:

@@ -28,7 +28,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @Testcontainers
-@SpringBootTest(properties="acq.worker-enabled=false")
+@SpringBootTest(properties="acq.worker-enabled=false",webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
 class CatalogTest {
@@ -41,10 +41,44 @@ class CatalogTest {
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
     @Autowired ExecutionService executions;
+    @Autowired vn.acq.simulator.cardinput.CardInputService cards;
+    ExecutionService.Create request(UUID actor,String type,UUID terminal,String amount){
+        UUID input=(UUID)cards.prepare(actor,new vn.acq.simulator.cardinput.CardInputService.Input("MOCK",type,terminal,"MAGSTRIPE_FIXTURE",CARD,null,null,"NO_PIN")).get("cardInputId");
+        return new ExecutionService.Create("MOCK",type,null,terminal,amount,"VND",null,null,input);
+    }
+    @org.springframework.boot.test.web.server.LocalServerPort int port;
     static final UUID ACTOR=UUID.fromString("10000000-0000-0000-0000-000000000002");
     static final UUID ADMIN=UUID.fromString("10000000-0000-0000-0000-000000000001");
     static final UUID CARD=UUID.fromString("20000000-0000-0000-0000-000000000101");
     static final UUID POS=UUID.fromString("40000000-0000-0000-0000-000000000101");
+
+    @Test void atmRoutesArePublicSpaPagesAndMobileIsNotForwarded() throws Exception {
+        for(String path:java.util.List.of("/atm","/atm/cash","/atm/balance","/atm/mini-statement"))
+            mvc.perform(get(path)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
+        mvc.perform(get("/mobile/retail")).andExpect(status().isNotFound());
+        var response=java.net.http.HttpClient.newHttpClient().send(
+            java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+"/mobile/retail")).GET().build(),
+            java.net.http.HttpResponse.BodyHandlers.discarding());
+        assertThat(response.statusCode()).isEqualTo(404);
+    }
+
+    @Test @Transactional void historyFiltersSavedTerminalTypeBeforeCountingAndPaging() throws Exception {
+        UUID atm=UUID.fromString("40000000-0000-0000-0000-000000000012");
+        UUID posId=executions.create(ACTOR,UUID.randomUUID().toString(),request(ACTOR,"BALANCE_INQUIRY",POS,null)).id();
+        UUID atmId=executions.create(ACTOR,UUID.randomUUID().toString(),request(ACTOR,"BALANCE_INQUIRY",atm,null)).id();
+        db.update("UPDATE terminals SET active=false WHERE id=?",atm);
+        mvc.perform(get("/api/v1/executions").param("transactionType","BALANCE_INQUIRY").with(jwt().jwt(j->j.subject(ACTOR.toString()).claim("role","TESTER"))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
+        for(String terminalType:java.util.List.of("POS","ATM")) {
+            String expected=("POS".equals(terminalType)?posId:atmId).toString();
+            mvc.perform(get("/api/v1/executions").param("transactionType","BALANCE_INQUIRY").param("terminalType",terminalType).param("size","1")
+                .with(jwt().jwt(j->j.subject(ACTOR.toString()).claim("role","TESTER"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.totalPages").value(1))
+                .andExpect(jsonPath("$.content[0].executionId").value(expected));
+        }
+        mvc.perform(get("/api/v1/executions").param("terminalType","MOBILE").with(jwt().jwt(j->j.subject(ACTOR.toString()))))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errorCode").value("INVALID_FILTER"));
+    }
 
     @Test @Transactional void sourceDemoAdvertisesTheImplementedMagstripeCapability()throws Exception{
         java.util.Map<String,Object> settings;
@@ -72,7 +106,7 @@ class CatalogTest {
     @Test void catalogContainsOnlyMaskedCardReferencesAndConfiguredCurrency() throws Exception {
         // Nguồn fixture độc lập: PAYMENT-V1/V6, V7; không dùng DTO implementation làm expected.
         String response=catalog("MOCK");JsonNode result=json.readTree(response);
-        assertThat(result.path("mode").asText()).isEqualTo("MOCK_LAB");
+        assertThat(result.path("mode").asText()).isEqualTo("TCP_LAB");
         assertThat(result.path("currencies").get(0).path("code").asText()).isEqualTo("VND");
         assertThat(result.path("currencies").get(0).path("minorUnits").asInt()).isZero();
         JsonNode card=null,terminal=null;
@@ -84,7 +118,7 @@ class CatalogTest {
         assertThat(response).doesNotContain("credential_ref","credentialRef","encrypted_payload","encryptedPayload","secret_ref","secretRef","track2","pinBlock","9999990000000014");
         JsonNode retail=capability(result,"RETAIL","POS");
         assertThat(retail.path("available").asBoolean()).isTrue();
-        assertThat(retail.path("securityMode").asText()).isEqualTo("NO_PIN_MOCK_ONLY");
+        assertThat(retail.path("securityMode").asText()).isEqualTo("NO_PIN_NO_MAC_LAB");
         assertThat(capability(result,"BALANCE_INQUIRY","POS").path("amountRequired").asBoolean()).isFalse();
         assertThat(capability(result,"CASH","ATM").path("amountRequired").asBoolean()).isTrue();
         assertThat(capability(result,"MINI_STATEMENT","ATM").path("reasonCode").asText()).isEqualTo("NOT_IMPLEMENTED");
@@ -195,7 +229,7 @@ class CatalogTest {
     @Test void otherActorReadIsDeniedEvenWhenJwtStillClaimsAdmin() throws Exception {
         UUID owner=UUID.randomUUID();
         db.update("INSERT INTO app_users(id,username,password_hash,role) VALUES (?,?,'unused','TESTER')",owner,"owner-"+owner);
-        UUID id=executions.create(owner,UUID.randomUUID().toString(),new ExecutionService.Create("MOCK","RETAIL",CARD,POS,"12345","VND","MANUAL",null)).id();
+        UUID id=executions.create(owner,UUID.randomUUID().toString(),request(owner,"RETAIL",POS,"12345")).id();
         mvc.perform(get("/api/v1/executions/"+id).with(jwt().jwt(j->j.subject(ACTOR.toString()).claim("role","ADMIN"))))
             .andExpect(status().isNotFound()).andExpect(jsonPath("$.errorCode").value("EXECUTION_NOT_FOUND"));
         mvc.perform(get("/api/v1/executions").with(jwt().jwt(j->j.subject(ACTOR.toString()).claim("role","ADMIN"))))

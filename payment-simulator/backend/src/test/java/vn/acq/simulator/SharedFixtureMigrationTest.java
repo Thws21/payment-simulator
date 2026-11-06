@@ -39,7 +39,12 @@ class SharedFixtureMigrationTest {
 
         // Nâng lên V7 phải đổi danh mục hiện tại, không tạo lại ID hoặc viết lại bằng chứng cũ.
         Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-            .load().migrate();
+            .target("15").load().migrate();
+        db.update("UPDATE active_configuration_bindings SET connection_version_id='60000000-0000-0000-0000-000000000006' WHERE environment='MOCK' AND transaction_type='RETAIL'");
+        Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()).load().migrate();
+        assertThat(db.queryForObject("SELECT connection_version_id FROM active_configuration_bindings WHERE environment='MOCK' AND transaction_type='RETAIL'",UUID.class)).isEqualTo(UUID.fromString("60000000-0000-0000-0000-000000000006"));
+        assertThat(db.queryForObject("SELECT count(*) FROM active_configuration_bindings WHERE environment='MOCK' AND transaction_type IN ('CASH','BALANCE_INQUIRY') AND connection_version_id='60000000-0000-0000-0000-000000000012'",Integer.class)).isEqualTo(2);
+        assertThat(db.queryForObject("SELECT settings->>'connector' FROM connection_versions WHERE id='60000000-0000-0000-0000-000000000001'",String.class)).isEqualTo("MOCK_JSON");
         var profile = db.queryForMap("SELECT id,display_name,credential_ref FROM test_profiles WHERE code='PAYMENT-V1-C01'");
         assertThat(profile.get("id")).isEqualTo(UUID.fromString("20000000-0000-0000-0000-000000000101"));
         assertThat(profile.get("display_name")).isEqualTo("Thẻ thử nghiệm 01");

@@ -20,15 +20,16 @@ services:
       - ../:/src:ro
       - go-mod:/go/pkg/mod
       - go-cache:/root/.cache/go-build
-    command: [go, run, ., -addr, '0.0.0.0:12346', -profile, napas-retail-v1, -persistent, -trace, -scenario, '${RETAIL_SCENARIO:-normal}', -response-code, '${RETAIL_RESPONSE_CODE:-00}']
+    command: [go, run, ., -addr, '0.0.0.0:12347', -profile, acq-iso-lab-v1, -persistent, -trace, -scenario, '${ISO_SCENARIO:-normal}', -response-code, '${ISO_RESPONSE_CODE:-00}']
     ports:
-      - '127.0.0.1:12346:12346'
+      - '127.0.0.1:12347:12347'
   backend:
     build:
       context: ..
       dockerfile: backend/Dockerfile
     environment:
       DB_URL: jdbc:postgresql://db:5432/acq_simulator
+      ACQ_LAB_CONNECTION_VERSION_ID: 60000000-0000-0000-0000-000000000013
       DB_USER: acq
       DB_PASSWORD: AcceptanceDbOnly123!
       ACQ_JWT_SECRET: acceptance-only-jwt-secret-with-at-least-32-bytes

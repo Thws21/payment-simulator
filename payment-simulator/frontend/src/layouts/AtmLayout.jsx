@@ -1,8 +1,8 @@
 import { Outlet } from "react-router";
 import AppShell from "../shared/components/AppShell";
 import AuthGate from "../shared/components/AuthGate";
-export default function MobileLayout() {
-  return <AppShell title="Mobile Simulator" subtitle="Giao diện web dùng chung Retail, Balance, Cash và Reversal." variant="mobile-layout">
+export default function AtmLayout() {
+  return <AppShell title="ATM Simulator" subtitle="Rút tiền, vấn tin số dư và sao kê ngắn tại ATM mô phỏng." variant="atm-layout">
     <AuthGate><Outlet /></AuthGate>
   </AppShell>;
 }

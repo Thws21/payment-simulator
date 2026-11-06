@@ -60,8 +60,8 @@ public class ExecutionController {
     }
     @GetMapping("/executions")
     Map<String,Object> history(@AuthenticationPrincipal Jwt jwt,@RequestParam(required=false) String environment,
-        @RequestParam(required=false) String transactionType,@RequestParam(defaultValue="0") int page,
+        @RequestParam(required=false) String transactionType,@RequestParam(required=false) String terminalType,@RequestParam(defaultValue="0") int page,
         @RequestParam(defaultValue="20") int size){
-        return service.history(user(jwt),admin(jwt),environment,transactionType,page,size);
+        return service.history(user(jwt),admin(jwt),environment,transactionType,terminalType,page,size);
     }
 }

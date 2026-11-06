@@ -48,7 +48,7 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
             String profile=connector(type);
             boolean napas=Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(profile);
             boolean sourceDemo="SOURCE_RETAIL_DEMONSTRATION_V1".equals(profile),sourceExternal="SOURCE_RETAIL_EXTERNAL_V1".equals(profile);
-            boolean fixtureOnly=napas||sourceDemo||sourceExternal;
+            boolean fixtureOnly=true;
             List<Map<String,Object>> profiles=new ArrayList<>();
             for(JsonNode card:catalog.path("cards")) {
                 var rows=db.queryForList("""
@@ -65,12 +65,12 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
                 choice("MANUAL_PAN","Nhập số thẻ bằng tay",!fixtureOnly,fixtureOnly?"Profile hiện tại chỉ hỗ trợ thẻ từ fixture":""),
                 choice("MAGSTRIPE_FIXTURE","Mô phỏng quẹt thẻ từ",!profiles.isEmpty(),profiles.isEmpty()?"Chưa có hồ sơ thẻ từ hoạt động":""),
                 choice("ICC_FIXTURE","Mô phỏng cắm thẻ chip",false,"Chưa có EMV fixture đã xác minh")),
-                "pinModes",List.of(choice("NO_PIN","Không nhập PIN (mock)",true,""),
+                "pinModes",List.of(choice("NO_PIN","Không nhập PIN (TCP lab)",true,""),
                     choice("ONLINE_PIN","Online PIN",false,"Chưa cấu hình PIN block và khóa thử"),
                     choice("OFFLINE_PIN","Offline PIN",false,"Cần bộ xử lý chip và bằng chứng xác minh"),
                     choice("PIN_BYPASS","PIN bypass",false,"Chưa có policy cho phép bypass"),
                     choice("PIN_PAD_INOPERATIVE","PIN pad lỗi",false,"Chưa có policy xử lý lỗi PIN pad")),
-                "profiles",profiles,"profile",profile,"scenarioControl",sourceDemo?"SOURCE_DEMONSTRATION_PEER":sourceExternal?"EXTERNAL_BLOCKED":napas?"SIMULATOR_GO":"REQUEST",
+                "profiles",profiles,"profile",profile,"scenarioControl",sourceDemo?"SOURCE_DEMONSTRATION_PEER":sourceExternal?"EXTERNAL_BLOCKED":"SIMULATOR_GO",
                 "notice",sourceDemo?"Retail source demonstration: peer và chính sách thử riêng, chưa nghiệm thu NAPAS ngoài.":sourceExternal?"Kết nối ngoài đang bị chặn; metadata chưa chứng minh runtime sẵn sàng.":napas?"ISO lab: thẻ từ fixture, NO_PIN, không MAC; kịch bản cấu hình tại Simulator Go.":"Mô phỏng nguồn thẻ với NO_PIN; TCP lab cũ chưa đưa PAN/track vào frame ISO. Không xác minh PIN thật.");
         });
     }
@@ -85,7 +85,10 @@ public class CardInputService implements CardInputResolver, vn.acq.simulator.tra
     }
     private String connector(String type){
         var rows=db.queryForList("SELECT c.settings->>'connector' AS connector FROM active_configuration_bindings b JOIN connection_versions c ON c.id=b.connection_version_id WHERE b.environment='MOCK' AND b.transaction_type=?",type);
-        return rows.isEmpty()?"MOCK_JSON":rows.getFirst().get("connector").toString();
+        if(rows.isEmpty())throw new ApiException(422,"CONFIGURATION_MISSING","Chưa có cấu hình TCP cho nghiệp vụ");
+        String connector=Objects.toString(rows.getFirst().get("connector"),"");
+        if(!Set.of("ISO8583_TCP_LAB","NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1","SOURCE_RETAIL_DEMONSTRATION_V1","SOURCE_RETAIL_EXTERNAL_V1").contains(connector))throw new ApiException(422,"TCP_CONNECTOR_REQUIRED","Chỉ hỗ trợ kết nối TCP cho giao dịch mới");
+        return connector;
     }
     @Override public Card forExecution(UUID executionId){
         var rows=db.queryForList("""

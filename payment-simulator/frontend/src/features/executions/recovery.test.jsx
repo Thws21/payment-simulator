@@ -9,6 +9,24 @@ const storageKey = "acq-retail-pending:actor-a";
 const command = { environment: "MOCK", transactionType: "RETAIL", terminalId: "pos", cardInputId: "opaque", amountMinor: "125000", currency: "VND" };
 beforeEach(() => { localStorage.clear(); session.user = { id: "actor-a" }; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+it("a missing saved execution is reconciled by key and only an explicit backend close unlocks the form", async () => {
+  localStorage.setItem(storageKey, JSON.stringify({ key: "old-key", executionId: "old-tx", completed: true }));
+  const financialPosts = [], closes = [];
+  session.call = async (path, options = {}) => {
+    if (path === "/executions/old-tx") throw Object.assign(new Error("missing"), { status: 404, code: "EXECUTION_NOT_FOUND" });
+    if (path === "/submissions/old-key") throw Object.assign(new Error("not found yet"), { status: 404, code: "SUBMISSION_NOT_FOUND_YET" });
+    if (path === "/executions/close-submission") { closes.push(options.key); return { status: "CLOSED_WITHOUT_EXECUTION" }; }
+    if (options.method === "POST") financialPosts.push(path);
+    throw new Error(`Unexpected request ${path}`);
+  };
+  const { result } = renderHook(() => useRetail("RETAIL", { loadCatalog: false }));
+  await waitFor(() => expect(result.current.readStale).toBe(true));
+  await act(async () => { await result.current.resolve(); });
+  expect(result.current.pending).toMatchObject({ key: "old-key", executionId: null, completed: false, lookupNotFound: true });
+  expect(result.current.canCreate).toBe(false); expect(closes).toHaveLength(0); expect(financialPosts).toHaveLength(0);
+  await act(async () => { await result.current.closeSubmission(); });
+  expect(closes).toEqual(["old-key"]); expect(result.current.canCreate).toBe(true); expect(financialPosts).toHaveLength(0);
+});
 it("lostPostThenResolve404DoesNotResubmit", async () => {
   let posts = 0, reads = 0;
   session.call = async (path, options = {}) => {

@@ -115,6 +115,11 @@ public class ExecutionWorker implements ExecutionTransport.Receiver {
                 return null;
             }
             var settings=object(e.get("settings"));
+            if(!Set.of("ISO8583_TCP_LAB","NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1","SOURCE_RETAIL_DEMONSTRATION_V1","SOURCE_RETAIL_EXTERNAL_V1").contains(Objects.toString(settings.get("connector"),""))){
+                repository.notSent(id);
+                journal.event(id,"FAILED_NOT_SENT",Map.of("errorCode","TCP_CONNECTOR_REQUIRED","automaticRetry",false));
+                return null;
+            }
             boolean sourceRetail=RetailHandler.source(settings);
             boolean isNapas=sourceRetail||Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(settings.get("connector"));
             boolean isTcp="ISO8583_TCP_LAB".equals(settings.get("connector"))||isNapas;

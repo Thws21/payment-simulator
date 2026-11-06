@@ -25,8 +25,8 @@ public class CatalogService {
         for(String[] choice:new String[][]{{"RETAIL","POS"},{"BALANCE_INQUIRY","POS"},{"CASH","ATM"},
                 {"BALANCE_INQUIRY","ATM"},{"MINI_STATEMENT","ATM"},{"REVERSAL","POS"},{"REVERSAL","ATM"}})
             capabilities.add(capability(environment,choice[0],choice[1]));
-        return Map.of("environment",environment,"mode","MOCK".equals(environment)?"MOCK_LAB":"EXTERNAL_BLOCKED",
-            "notice","MOCK".equals(environment)?"Dữ liệu thử nội bộ; NO_PIN trong mock/lab, không xác minh PIN hoặc tích hợp ngân hàng thật.":"Tích hợp ngoài hệ thống chưa được triển khai và xác minh; cần profile và provider bảo mật được duyệt.",
+        return Map.of("environment",environment,"mode","MOCK".equals(environment)?"TCP_LAB":"EXTERNAL_BLOCKED",
+            "notice","MOCK".equals(environment)?"TCP lab với dữ liệu thử; không xác minh PIN hoặc tích hợp ngân hàng thật.":"Tích hợp ngoài hệ thống chưa được triển khai và xác minh; cần profile và provider bảo mật được duyệt.",
             "terminals",allTerminals(environment),"cards",profiles(environment),
             "currencies",db.queryForList("SELECT code,minor_units AS \"minorUnits\" FROM currencies WHERE code='VND' ORDER BY code"),
             "capabilities",capabilities);
@@ -52,10 +52,11 @@ public class CatalogService {
             """,environment,type);
         if(bindings.isEmpty())return blocked(result,"CONFIGURATION_MISSING","Chưa có binding/profile hoạt động cho nghiệp vụ");
         var binding=bindings.getFirst();String connector=Objects.toString(binding.get("connector"),"");
+        if("MOCK_JSON".equals(connector))return blocked(result,"TCP_CONNECTOR_REQUIRED","Kết nối JSON cũ đã ngừng hỗ trợ; cần cấu hình TCP");
         boolean sourceDemo="SOURCE_RETAIL_DEMONSTRATION_V1".equals(connector);
         if("SOURCE_RETAIL_EXTERNAL_V1".equals(connector))return blocked(result,"EXTERNAL_INTEGRATION_UNAVAILABLE","Runtime ngoài chưa được xác minh");
         boolean iso=sourceDemo||Set.of("NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1").contains(connector);
-        boolean implemented="RETAIL".equals(type)?Set.of("MOCK_JSON","ISO8583_TCP_LAB","NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1","SOURCE_RETAIL_DEMONSTRATION_V1").contains(connector):Set.of("MOCK_JSON","ACQ_ISO8583_LAB_V1").contains(connector);
+        boolean implemented="RETAIL".equals(type)?Set.of("ISO8583_TCP_LAB","NAPAS_RETAIL_V1","ACQ_ISO8583_LAB_V1","SOURCE_RETAIL_DEMONSTRATION_V1").contains(connector):Set.of("ACQ_ISO8583_LAB_V1").contains(connector);
         if(!implemented||"false".equals(binding.get("implemented")))return blocked(result,"PROFILE_UNSUPPORTED","Profile này chưa triển khai nghiệp vụ được chọn");
         if(iso&&(!"false".equals(binding.get("requires_pin"))||!"false".equals(binding.get("requires_mac"))))
             return blocked(result,"SECURITY_PROVIDER_REQUIRED","Profile yêu cầu PIN/MAC hoặc chưa xác nhận ngoại lệ lab; chưa có provider được duyệt");
@@ -67,14 +68,14 @@ public class CatalogService {
         result.put("terminalIds",eligible.stream().map(t->t.get("id")).toList());
         if(eligible.isEmpty())return blocked(result,"TERMINAL_UNAVAILABLE","Không có terminal/merchant hoạt động phù hợp profile");
         List<? extends Map<?,?>> eligibleCards=profiles(environment);
-        if(iso){
+        {
             var options=cards.options(environment,type,(UUID)eligible.getFirst().get("id"));
             eligibleCards=((List<?>)options.get("profiles")).stream().map(p->(Map<?,?>)p).toList();
         }
         if(eligibleCards.isEmpty())return blocked(result,"CARD_SOURCE_UNAVAILABLE","Chưa có provider nguồn thẻ thử hoạt động phù hợp profile");
         result.put("cardIds",eligibleCards.stream().map(p->p.get("id")).toList());
-        result.put("securityMode","MOCK_JSON".equals(connector)?"NO_PIN_MOCK_ONLY":"NO_PIN_NO_MAC_LAB");
-        result.put("sourceMode",iso?"MAGSTRIPE_FIXTURE":"TEST_PROFILE");
+        result.put("securityMode","NO_PIN_NO_MAC_LAB");
+        result.put("sourceMode","MAGSTRIPE_FIXTURE");
         result.put("available",true);result.put("reasonCode","MOCK_LAB_ONLY");result.put("reason","Chỉ khả dụng trong mock/lab nội bộ; không xác nhận kết nối hoặc nghiệp vụ ngân hàng thật");
         return result;
     }
@@ -102,8 +103,8 @@ public class CatalogService {
                 JOIN connection_versions c ON c.id=b.connection_version_id
                 JOIN connection_profiles p ON p.id=c.profile_id AND p.active
                 WHERE t.environment=? AND t.active AND (t.terminal_type='ATM' OR m.active)
-                AND (?<>'CASH' OR t.terminal_type='ATM') AND c.settings->>'connector' IN ('MOCK_JSON','ACQ_ISO8583_LAB_V1')
-                AND (c.settings->>'connector'='MOCK_JSON' OR (t.communication_code ~ '^[ -~]{8}$' AND ((t.terminal_type='ATM' AND t.acceptor_communication_code ~ '^[ -~]{15}$') OR (t.terminal_type='POS' AND m.communication_code ~ '^[ -~]{15}$')))) ORDER BY t.code
+                AND (?<>'CASH' OR t.terminal_type='ATM') AND c.settings->>'connector' ='ACQ_ISO8583_LAB_V1'
+                AND ((t.communication_code ~ '^[ -~]{8}$' AND ((t.terminal_type='ATM' AND t.acceptor_communication_code ~ '^[ -~]{15}$') OR (t.terminal_type='POS' AND m.communication_code ~ '^[ -~]{15}$')))) ORDER BY t.code
                 """,transactionType,environment,transactionType);
         }
         if(transactionType!=null&&!"RETAIL".equals(transactionType))return List.of();

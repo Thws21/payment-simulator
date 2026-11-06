@@ -32,23 +32,26 @@ class SchemaTest {
     }
     @Autowired JdbcTemplate db;
     @Autowired ExecutionService service;
+    @Autowired vn.acq.simulator.cardinput.CardInputService cards;
     @Autowired ExecutionRepository repository;
     @Autowired ExecutionJournal journal;
     @Autowired TransactionTemplate transactions;
-    // Fixture V3: MOCK-SOURCE, MOCK-POS và người dùng tester; không lấy kết quả builder làm expected.
+    // Fixture thẻ từ / POS V6 và người dùng tester; không lấy kết quả builder làm expected.
     final UUID actor=UUID.fromString("10000000-0000-0000-0000-000000000002");
-    final UUID source=UUID.fromString("20000000-0000-0000-0000-000000000001");
-    final UUID pos=UUID.fromString("40000000-0000-0000-0000-000000000001");
+    final UUID source=UUID.fromString("20000000-0000-0000-0000-000000000101");
+    final UUID pos=UUID.fromString("40000000-0000-0000-0000-000000000101");
 
     ExecutionService.Create request(String type){
-        return new ExecutionService.Create("MOCK",type,source,pos,"RETAIL".equals(type)?"12345":null,"VND","MANUAL",null);
+        UUID input=(UUID)cards.prepare(actor,new vn.acq.simulator.cardinput.CardInputService.Input("MOCK",type,pos,"MAGSTRIPE_FIXTURE",source,null,null,"NO_PIN")).get("cardInputId");
+        return new ExecutionService.Create("MOCK",type,null,pos,"RETAIL".equals(type)?"12345":null,"VND",null,null,input);
     }
     UUID create(String type){return service.create(actor,UUID.randomUUID().toString(),request(type)).id();}
 
     @Test void acceptedSnapshotEventAndDiscoverableIntentAreAtomic(){
         String key=UUID.randomUUID().toString();
-        UUID id=service.create(actor,key,request("RETAIL")).id();
-        assertThat(service.create(actor,key,request("RETAIL"))).isEqualTo(new ExecutionService.Submission(false,id));
+        var request=request("RETAIL");
+        UUID id=service.create(actor,key,request).id();
+        assertThat(service.create(actor,key,request)).isEqualTo(new ExecutionService.Submission(false,id));
         var persisted=repository.owned(id,actor,false).getFirst();
         assertThat(persisted).containsEntry("delivery_status","ACCEPTED").containsEntry("amount_minor",12345L)
             .containsEntry("version",0L);
@@ -175,7 +178,7 @@ class SchemaTest {
     @Test void upgradeFromV12PreservesSnapshotAndValidObservation(){
         var fixture=migrationFixture(false);
         String snapshot=fixture.db().queryForObject("SELECT request_snapshot::text FROM transaction_executions WHERE id=?",String.class,fixture.execution());
-        assertThat(fixture.latest().migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(fixture.latest().migrate().migrationsExecuted).isEqualTo(4);
         assertThat(fixture.db().queryForObject("SELECT count(*) FROM execution_dispatch_claims",Integer.class)).isZero();
         assertThat(fixture.db().queryForObject("SELECT request_snapshot::text FROM transaction_executions WHERE id=?",String.class,fixture.execution())).isEqualTo(snapshot);
         assertThat(fixture.db().queryForObject("SELECT amount_minor FROM balance_observations WHERE execution_id=?",Long.class,fixture.execution())).isZero();

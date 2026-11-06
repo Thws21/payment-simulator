@@ -11,7 +11,7 @@ import org.springframework.stereotype.Repository;
 public class ExecutionRepository {
     private final JdbcTemplate db;
     public ExecutionRepository(JdbcTemplate db){this.db=db;}
-    public List<Map<String,Object>> activeMockTerminals(UUID id,String type){return db.queryForList("""
+    public List<Map<String,Object>> activeBusinessTerminals(UUID id,String type){return db.queryForList("""
         SELECT t.*,m.code AS merchant_code,m.name AS merchant_name,m.communication_code AS merchant_communication_code
         FROM terminals t LEFT JOIN merchants m ON m.id=t.merchant_id
         WHERE t.id=? AND t.environment='MOCK' AND t.active
@@ -23,7 +23,7 @@ public class ExecutionRepository {
         JOIN connection_versions cv ON cv.id=b.connection_version_id JOIN connection_profiles cp ON cp.id=cv.profile_id
         WHERE b.environment='MOCK' AND b.transaction_type=? AND cp.active FOR SHARE OF b,cp
         """,type);}
-    public void insertMockBusiness(UUID id,UUID user,String key,String hash,ExecutionService.Create r,
+    public void insertBusiness(UUID id,UUID user,String key,String hash,ExecutionService.Create r,
             UUID profile,Map<String,Object> terminal,Map<String,Object> binding,String snapshot,Object note){
         db.update("""
             INSERT INTO transaction_executions(id,environment,transaction_type,requested_by,idempotency_key,request_hash,
@@ -44,7 +44,7 @@ public class ExecutionRepository {
             SELECT b.*,p.rules FROM reversal_configuration_bindings b
             JOIN reversal_policy_versions p ON p.id=b.reversal_policy_version_id
             JOIN connection_versions c ON c.id=b.original_connection_version_id
-            WHERE b.environment='MOCK' AND b.original_connection_version_id=? AND c.settings->>'connector' IN ('MOCK_JSON','ACQ_ISO8583_LAB_V1')
+            WHERE b.environment='MOCK' AND b.original_connection_version_id=? AND c.settings->>'connector' ='ACQ_ISO8583_LAB_V1'
             """+(lock?" FOR SHARE OF b":""),version);
         return rows.isEmpty()?Map.of():rows.getFirst();
     }
@@ -94,10 +94,10 @@ public class ExecutionRepository {
             binding.get("message_template_version_id"),Long.parseLong(request.amountMinor()),snapshot,note,request.cardInputId());
     }
     public List<Map<String,Object>> owned(UUID id,UUID user,boolean admin){return db.queryForList("SELECT * FROM transaction_executions WHERE id=? AND (requested_by=? OR ?)",id,user,admin);}
-    private static final String FILTER=" WHERE (requested_by=? OR ?) AND (?::text IS NULL OR environment=?) AND (?::text IS NULL OR transaction_type=?)";
-    public long count(UUID user,boolean admin,String environment,String type){return db.queryForObject("SELECT count(*) FROM transaction_executions"+FILTER,Long.class,user,admin,environment,environment,type,type);}
-    public List<Map<String,Object>> history(UUID user,boolean admin,String environment,String type,int page,int size){
-        return db.queryForList("SELECT * FROM transaction_executions"+FILTER+" ORDER BY accepted_at DESC,id DESC LIMIT ? OFFSET ?",user,admin,environment,environment,type,type,size,(long)page*size);
+    private static final String FILTER=" WHERE (requested_by=? OR ?) AND (?::text IS NULL OR environment=?) AND (?::text IS NULL OR transaction_type=?) AND (?::text IS NULL OR terminal_type=?)";
+    public long count(UUID user,boolean admin,String environment,String type,String terminalType){return db.queryForObject("SELECT count(*) FROM transaction_executions"+FILTER,Long.class,user,admin,environment,environment,type,type,terminalType,terminalType);}
+    public List<Map<String,Object>> history(UUID user,boolean admin,String environment,String type,String terminalType,int page,int size){
+        return db.queryForList("SELECT * FROM transaction_executions"+FILTER+" ORDER BY accepted_at DESC,id DESC LIMIT ? OFFSET ?",user,admin,environment,environment,type,type,terminalType,terminalType,size,(long)page*size);
     }
     public List<Map<String,Object>> interrupted(){return db.queryForList("""
         SELECT id FROM transaction_executions WHERE environment='MOCK'

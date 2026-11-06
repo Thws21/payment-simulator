@@ -3,17 +3,17 @@ import { useSession } from "../../shared/auth/SessionContext";
 import { errorMessage } from "../../shared/services/api";
 import { formatDate, formatMoney } from "../../shared/utils/format";
 
-export default function ExecutionHistory({ onSelect, refreshKey, transactionType = "RETAIL" }) {
+export default function ExecutionHistory({ onSelect, refreshKey, transactionType = "RETAIL", terminalType }) {
   const { call } = useSession();
   const [page, setPage] = useState(0);
   const [data, setData] = useState({ content: [], totalPages: 0, totalElements: 0 });
   const [error, setError] = useState("");
   const load = useCallback(async (signal) => {
     try {
-      const result = await call(`/executions?environment=MOCK${transactionType ? `&transactionType=${transactionType}` : ""}&page=${page}&size=10`, { signal });
+      const result = await call(`/executions?environment=MOCK${transactionType ? `&transactionType=${transactionType}` : ""}${terminalType ? `&terminalType=${terminalType}` : ""}&page=${page}&size=10`, { signal });
       if (!signal?.aborted) { setData(result); setError(""); }
     } catch (failure) { if (!signal?.aborted) setError(errorMessage(failure)); }
-  }, [call, page, transactionType]);
+  }, [call, page, transactionType, terminalType]);
   useEffect(() => {
     const controller = new AbortController();
     load(controller.signal);

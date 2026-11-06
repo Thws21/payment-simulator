@@ -4,12 +4,10 @@ import java.util.*;
 import org.springframework.stereotype.Component;
 import vn.acq.simulator.iso8583.codec.RetailIsoCodec;
 import vn.acq.simulator.napas.connection.RetailTcpConnector;
-import vn.acq.simulator.napas.mock.MockWay4Connector;
 import vn.acq.simulator.transaction.port.RetailTransport;
 
 @Component
 public class RetailTransportRouter implements RetailTransport {
-    private final MockWay4Connector mock;
     private final RetailTcpConnector tcp;
     private final vn.acq.simulator.transaction.port.CardWireSource cards;
     private final vn.acq.simulator.napas.connection.NapasTcpConnector napas;
@@ -17,11 +15,11 @@ public class RetailTransportRouter implements RetailTransport {
     private final NapasCorrelation correlation;
     private final org.springframework.jdbc.core.JdbcTemplate db;
     private final vn.acq.simulator.security.SecurityProvider security;
-    public RetailTransportRouter(MockWay4Connector mock,RetailTcpConnector tcp,vn.acq.simulator.transaction.port.CardWireSource cards,
+    public RetailTransportRouter(RetailTcpConnector tcp,vn.acq.simulator.transaction.port.CardWireSource cards,
         vn.acq.simulator.napas.connection.NapasTcpConnector napas,
         vn.acq.simulator.napas.connection.PersistentNapasConnection persistent,NapasCorrelation correlation,org.springframework.jdbc.core.JdbcTemplate db,
         org.springframework.beans.factory.ObjectProvider<vn.acq.simulator.security.SecurityProvider> providers){
-        this.mock=mock;this.tcp=tcp;this.cards=cards;this.napas=napas;this.persistent=persistent;this.correlation=correlation;this.db=db;
+        this.tcp=tcp;this.cards=cards;this.napas=napas;this.persistent=persistent;this.correlation=correlation;this.db=db;
         this.security=providers.getIfAvailable(vn.acq.simulator.security.SecurityProvider::unavailable);
     }
 
@@ -97,13 +95,6 @@ public class RetailTransportRouter implements RetailTransport {
             var trace=new LinkedHashMap<>(vn.acq.simulator.iso8583.IsoRedactor.trace(request));trace.put("protocol","SOURCE_DEMONSTRATION_V1");prepared.put("trace",trace);
             return prepared;
         }
-        if("MOCK_JSON".equals(settings.get("connector"))){
-            var result=new LinkedHashMap<String,Object>();result.put("protocol","MOCK_JSON");
-            result.put("transactionType",execution.get("transaction_type"));result.put("currency",execution.get("currency"));
-            if(execution.get("amount_minor")!=null)result.put("amountMinor",execution.get("amount_minor").toString());
-            result.put("scenario",((Map<?,?>)snapshot.getOrDefault("simulation",Map.of())).getOrDefault("scenario",null));
-            return result;
-        }
         if(!"NAPAS_RETAIL_V1".equals(settings.get("connector"))&&!AcqIsoLabProfile.NAME.equals(settings.get("connector")))return RetailTransport.super.prepareExecution(settings,execution,snapshot,reference,instant);
         var context=new LinkedHashMap<String,Object>();context.put("executionId",execution.get("id").toString());
         context.put("type",execution.get("transaction_type"));context.put("amount",execution.get("amount_minor")==null?0:execution.get("amount_minor"));
@@ -152,7 +143,6 @@ public class RetailTransportRouter implements RetailTransport {
     public Map<String,Object> prepare(Map<String,Object> settings,long amount,String currency,long reference){
         return switch(settings.get("connector").toString()){
             case "ISO8583_TCP_LAB" -> RetailIsoCodec.trace(RetailIsoCodec.request(amount,reference));
-            case "MOCK_JSON" -> Map.of("protocol","MOCK_JSON","transactionType","RETAIL","amountMinor",Long.toString(amount),"currency",currency);
             default -> throw new IllegalArgumentException("UNSUPPORTED_CONNECTOR");
         };
     }
@@ -163,7 +153,6 @@ public class RetailTransportRouter implements RetailTransport {
             catch(Exception e){throw new Failure(true,"NAPAS_PREPARATION_FAILED",null);}
             return napas.exchange(settings,request,written);
         }
-        if("MOCK_JSON".equals(settings.get("connector")))return mock.exchange(settings,prepared,written);
         if(!"ISO8583_TCP_LAB".equals(settings.get("connector")))throw new IllegalArgumentException("UNSUPPORTED_CONNECTOR");
         var fields=new TreeMap<Integer,String>();
         ((Map<?,?>)prepared.get("fields")).forEach((key,value)->fields.put(Integer.parseInt(key.toString()),value.toString()));

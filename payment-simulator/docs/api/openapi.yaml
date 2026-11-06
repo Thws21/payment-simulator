@@ -474,7 +474,7 @@ paths:
   /executions:
     post:
       tags:
-        - Mobile - Executions
+        - POS/ATM - Executions
       summary: Tạo và gửi lượt thực thi giao dịch mới
       parameters:
         - name: Idempotency-Key
@@ -914,10 +914,10 @@ paths:
       x-implementation-status: implemented-mvp-lab
       description: >-
         202 tạo mới; 200 trùng khóa và dữ liệu. Hash do server tính trên yêu cầu chuẩn hóa, không chứa cấu
-        hình mặc định. Retail có các profile lab; Cả bốn nghiệp vụ hỗ trợ ACQ_ISO8583_LAB_V1 qua TCP; MOCK_JSON được giữ để hồi quy. Không tự gửi lại khi kết quả gửi chưa rõ.
+        hình mặc định. Retail có các profile lab; Cả bốn nghiệp vụ hỗ trợ ACQ_ISO8583_LAB_V1 qua TCP; MOCK_JSON đã ngừng hỗ trợ; cấu hình JSON cũ chỉ còn để đọc lịch sử. Không tự gửi lại khi kết quả gửi chưa rõ.
     get:
       tags:
-        - Mobile - Executions
+        - POS/ATM - Executions
       summary: Tra cứu danh sách lịch sử giao dịch
       parameters:
         - name: environment
@@ -1028,7 +1028,7 @@ paths:
       description: TESTER chỉ xem giao dịch của mình; ADMIN xem toàn bộ. Sắp xếp acceptedAt DESC, executionId DESC.
   /executions/close-submission:
     post:
-      tags: [Mobile - Executions]
+      tags: [POS/ATM - Executions]
       summary: Khép khóa chưa tạo execution để phục hồi form bị kẹt
       x-implementation-status: implemented-slice1
       description: >-
@@ -1063,7 +1063,7 @@ paths:
           description: Chưa đăng nhập
   /submissions/{key}:
     get:
-      tags: [Mobile - Executions]
+      tags: [POS/ATM - Executions]
       operationId: getSubmission
       x-implementation-status: implemented-slice1
       summary: Tra cứu tham chiếu tiếp nhận bằng key của actor hiện hành
@@ -1114,7 +1114,7 @@ paths:
   /executions/resolve:
     post:
       tags:
-        - Mobile - Executions
+        - POS/ATM - Executions
       summary: Phục hồi / Tra cứu giao dịch theo Idempotency-Key
       description: Chỉ đọc. Luôn tra theo subject đã xác thực và Idempotency-Key, kể cả ADMIN. Không mở kết nối WAY4.
       parameters:
@@ -1332,7 +1332,7 @@ paths:
   /executions/{id}:
     get:
       tags:
-        - Mobile - Executions
+        - POS/ATM - Executions
       summary: Lấy chi tiết giao dịch theo UUID
       parameters:
         - name: id
@@ -1589,7 +1589,7 @@ paths:
   /executions/{id}/cash-outcome:
     post:
       tags:
-        - Mobile - Executions
+        - POS/ATM - Executions
       summary: Cập nhật kết quả mô phỏng trả tiền Cash
       description: Chỉ chủ giao dịch thao tác; approved đúng hạn, không review/timeout/Reversal. Lặp cùng kết quả trả lần cũ, khác kết quả trả 409.
       parameters:
@@ -1806,7 +1806,7 @@ paths:
   /executions/{id}/reversals:
     post:
       tags:
-        - Mobile - Executions
+        - POS/ATM - Executions
       summary: Tạo giao dịch Reversal cho giao dịch gốc {id}
       parameters:
         - name: id
@@ -1823,9 +1823,9 @@ paths:
             format: uuid
             example: 9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d
       description: >-
-        Chủ giao dịch tạo một Reversal toàn phần qua MOCK_JSON, trong 24 giờ, gốc approved đúng hạn và không review.
+        Chủ giao dịch tạo một Reversal toàn phần qua ACQ_ISO8583_LAB_V1/TCP, trong 24 giờ, gốc approved đúng hạn và không review.
         Cash cần NOT_DISPENSED. Kế thừa kết nối gốc; timeout không tự đảo/phát lại. ACK không xác nhận hoàn tiền.
-        Cùng user+key trả execution cũ; hai khóa khác nhau cùng gốc trả 409. NAPAS/ISO TCP chưa có PIN/MAC nên bị chặn.
+        Cùng user+key trả execution cũ; hai khóa khác nhau cùng gốc trả 409. Các profile khác cần policy tương thích; không tự bật PIN/MAC.
       requestBody:
         required: true
         content:
@@ -1839,8 +1839,9 @@ paths:
                   type: string
                   enum: [USER_REQUEST, CASH_NOT_DISPENSED]
                 mockScenario:
+                  deprecated: true
+                  description: "Đã ngừng hỗ trợ; gửi giá trị khác null trả 400 SCENARIO_CONTROL_AT_SIMULATOR. Kịch bản do TCP simulator điều khiển."
                   type: string
-                  default: APPROVED
                   enum: [APPROVED, DECLINED, UNKNOWN, TIMEOUT, LATE]
       responses:
         '200':
@@ -3693,7 +3694,7 @@ components:
         cardInputId:
           type: string
           format: uuid
-          description: Bắt buộc khi binding ACQ_ISO8583_LAB_V1; chỉ fixture NO_PIN. Không nhận mockScenario.
+          description: Bắt buộc cho giao dịch mới; chỉ fixture NO_PIN. Không nhận mockScenario.
         terminalId:
           type: string
           format: uuid
@@ -3712,11 +3713,13 @@ components:
           nullable: true
           maxLength: 500
         mockScenario:
+          deprecated: true
+          description: "Đã ngừng hỗ trợ; gửi giá trị khác null trả 400 SCENARIO_CONTROL_AT_SIMULATOR. Kịch bản do TCP simulator điều khiển."
           type: string
           default: APPROVED
           enum: [APPROVED, DECLINED, UNKNOWN, TIMEOUT, LATE, MALFORMED_BALANCE, ZERO_BALANCE, OVERFLOW_BALANCE]
     MockCashRequest:
-      description: JSON mock hoặc ACQ_ISO8583_LAB_V1; cần ATM active, số tiền nguyên 1..9999999999 VND. Không thực hiện PIN/MAC NAPAS.
+      description: ACQ_ISO8583_LAB_V1 qua TCP; cần ATM active, số tiền nguyên 1..9999999999 VND. Không thực hiện PIN/MAC NAPAS.
       allOf:
         - $ref: '#/components/schemas/MockBusinessBase'
         - type: object
@@ -3729,10 +3732,12 @@ components:
               type: string
               pattern: '^[1-9][0-9]{0,9}$'
             mockScenario:
+              deprecated: true
+              description: "Đã ngừng hỗ trợ; gửi giá trị khác null trả 400 SCENARIO_CONTROL_AT_SIMULATOR. Kịch bản do TCP simulator điều khiển."
               type: string
               enum: [APPROVED, DECLINED, UNKNOWN, TIMEOUT, LATE]
     MockBalanceRequest:
-      description: JSON mock hoặc ACQ_ISO8583_LAB_V1, hỗ trợ POS/ATM; không nhận amountMinor (hoặc null); account mặc định, currency VND.
+      description: ACQ_ISO8583_LAB_V1 qua TCP, hỗ trợ POS/ATM; không nhận amountMinor (hoặc null); account mặc định, currency VND.
       allOf:
         - $ref: '#/components/schemas/MockBusinessBase'
         - type: object
@@ -3862,7 +3867,7 @@ components:
           description: Connector đang active cho nghiệp vụ.
         scenarioControl:
           type: string
-          enum: [REQUEST, SIMULATOR_GO]
+          enum: [SIMULATOR_GO, SOURCE_DEMONSTRATION_PEER, EXTERNAL_BLOCKED]
         captureModes:
           type: array
           items:

@@ -11,7 +11,7 @@ import vn.acq.simulator.transaction.port.SubmissionValidator;
 public class RetailRequestValidator implements SubmissionValidator {
     public boolean supports(Create request) { return "MOCK".equals(request.environment()) && "RETAIL".equals(request.transactionType()); }
     public TreeMap<String,Object> canonical(Create r) {
-        if(r.mockScenario()!=null)throw new ApiException(400,"SCENARIO_NOT_SUPPORTED","Retail dùng profile hiện có, không nhận kịch bản nghiệp vụ mới");
+        if(r.mockScenario()!=null)throw new ApiException(400,"SCENARIO_CONTROL_AT_SIMULATOR","Kịch bản cấu hình tại TCP simulator");
         if(r.environment()==null || r.transactionType()==null || r.terminalId()==null)
             throw new ApiException(400,"INVALID_REQUEST","Thiếu dữ liệu bắt buộc");
         if((r.sourceProfileId()==null)==(r.cardInputId()==null))

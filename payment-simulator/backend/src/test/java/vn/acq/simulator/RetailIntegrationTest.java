@@ -46,7 +46,10 @@ class RetailIntegrationTest {
     @Autowired vn.acq.simulator.transaction.ExecutionRepository repository;
     @Autowired org.springframework.transaction.support.TransactionTemplate transactions;
     @Autowired vn.acq.simulator.cardinput.CardPayloadCipher cardCipher;
-    @AfterAll static void stopWorker(@Autowired ExecutionWorker worker) { worker.stop(); }
+    @Autowired vn.acq.simulator.cardinput.CardInputService cards;
+    static final LabTcpPeer defaultPeer=new LabTcpPeer();
+    final Map<String,String> preparedRequests=new HashMap<>();
+    @AfterAll static void stopWorker(@Autowired ExecutionWorker worker) { worker.stop(); defaultPeer.close(); }
     @AfterEach void drainAcceptedFixtures(){
         synchronized(worker){
             // Test chỉ đọc/idempotency có thể để intent chưa xử lý; chạy lifecycle trước test TCP kế tiếp.
@@ -56,9 +59,10 @@ class RetailIntegrationTest {
         }
     }
     String token;
-    final String source="20000000-0000-0000-0000-000000000001";
-    final String terminal="40000000-0000-0000-0000-000000000001";
+    final String source="20000000-0000-0000-0000-000000000101";
+    final String terminal="40000000-0000-0000-0000-000000000101";
     @BeforeEach void login() throws Exception {
+        synchronized(worker){defaultPeer.bind(db);}
         token=loginAs("tester");
     }
     String loginAs(String username)throws Exception{
@@ -70,10 +74,24 @@ class RetailIntegrationTest {
     Map<String,Object> body(String amount){return new LinkedHashMap<>(Map.of("environment","MOCK","transactionType","RETAIL",
         "sourceProfileId",source,"terminalId",terminal,"amountMinor",amount,"currency","VND"));}
     JsonNode submit(String key,Map<String,Object> body,int status)throws Exception{
+        body=new LinkedHashMap<>(body);
+        if(body.containsKey("sourceProfileId")&&!body.containsKey("cardInputId") && (status<300||preparedRequests.containsKey(token+key))){
+            String cacheKey=token+key;
+            if(!preparedRequests.containsKey(cacheKey)){
+                String card=prepareSource(Map.of("environment","MOCK","transactionType","RETAIL","terminalId",body.get("terminalId"),"captureMode","MAGSTRIPE_FIXTURE","sourceProfileId",body.get("sourceProfileId"),"pinMode","NO_PIN"),201).path("cardInputId").asText();
+                preparedRequests.put(cacheKey,card);
+            }
+            body.remove("sourceProfileId");body.put("cardInputId",preparedRequests.get(cacheKey));
+        }
         return read(mvc.perform(post("/api/v1/executions").header("Authorization","Bearer "+token)
             .header("Idempotency-Key",key).contentType("application/json").content(json.writeValueAsString(body)))
             .andExpect(status().is(status)).andReturn().getResponse().getContentAsString());
     }
+    ExecutionService.Create fixtureRequest(UUID actor,String amount){
+        UUID card=(UUID)cards.prepare(actor,new vn.acq.simulator.cardinput.CardInputService.Input("MOCK","RETAIL",UUID.fromString(terminal),"MAGSTRIPE_FIXTURE",UUID.fromString(source),null,null,"NO_PIN")).get("cardInputId");
+        return new ExecutionService.Create("MOCK","RETAIL",null,UUID.fromString(terminal),amount,"VND",null,null,card);
+    }
+    Map<String,Object> fixtureSource(){return new LinkedHashMap<>(Map.of("environment","MOCK","transactionType","RETAIL","terminalId",terminal,"captureMode","MAGSTRIPE_FIXTURE","sourceProfileId",source,"pinMode","NO_PIN"));}
     Map<String,Object> manualSource(){
         return new LinkedHashMap<>(Map.of("environment","MOCK","transactionType","RETAIL","terminalId",terminal,
             "captureMode","MANUAL_PAN","pan","9999990000000014","expiryYymm","3012","pinMode","NO_PIN"));
@@ -210,9 +228,10 @@ class RetailIntegrationTest {
                         assertThat(submit(UUID.randomUUID().toString(),body("150000"),422).path("errorCode").asText()).isEqualTo("NAPAS_CARD_SOURCE_REQUIRED");
                         String manualCard=prepareSource(manualSource(),201).path("cardInputId").asText();
                         assertThat(submit(UUID.randomUUID().toString(),preparedBody(manualCard),422).path("errorCode").asText()).isEqualTo("NAPAS_CARD_SOURCE_REQUIRED");
-                        var legacyInput=Map.<String,Object>of("environment","MOCK","transactionType","RETAIL","terminalId",terminal,"captureMode","MAGSTRIPE_FIXTURE","sourceProfileId","20000000-0000-0000-0000-000000000101","pinMode","NO_PIN");
+                        var legacyInput=Map.<String,Object>of("environment","MOCK","transactionType","RETAIL","terminalId","40000000-0000-0000-0000-000000000001","captureMode","MAGSTRIPE_FIXTURE","sourceProfileId","20000000-0000-0000-0000-000000000101","pinMode","NO_PIN");
                         String legacyCard=prepareSource(legacyInput,201).path("cardInputId").asText();
-                        assertThat(submit(UUID.randomUUID().toString(),preparedBody(legacyCard),422).path("errorCode").asText()).isEqualTo("NAPAS_TERMINAL_CONFIGURATION");
+                        var legacyRequest=preparedBody(legacyCard);legacyRequest.put("terminalId","40000000-0000-0000-0000-000000000001");
+                        assertThat(submit(UUID.randomUUID().toString(),legacyRequest,422).path("errorCode").asText()).isEqualTo("NAPAS_TERMINAL_CONFIGURATION");
                     }
                     var input=Map.<String,Object>of("environment","MOCK","transactionType","RETAIL","terminalId",pos,"captureMode","MAGSTRIPE_FIXTURE","sourceProfileId","20000000-0000-0000-0000-000000000101","pinMode","NO_PIN");
                     String card=prepareSource(input,201).path("cardInputId").asText();
@@ -247,8 +266,8 @@ class RetailIntegrationTest {
             }
         }
     }
-    @Test void manualPanIsEncryptedAndExecutionOnlyReturnsMaskedSource()throws Exception{
-        var prepared=prepareSource(manualSource(),201);
+    @Test void fixturePayloadIsEncryptedAndExecutionOnlyReturnsMaskedSource()throws Exception{
+        var prepared=prepareSource(fixtureSource(),201);
         assertThat(prepared.toString()).doesNotContain("9999990000000014","3012");
         UUID card=UUID.fromString(prepared.path("cardInputId").asText());
         byte[] encrypted=db.queryForObject("SELECT encrypted_payload FROM card_inputs WHERE id=?",byte[].class,card);
@@ -265,10 +284,10 @@ class RetailIntegrationTest {
             Thread.sleep(100);
         }
         assertThat(detail.path("businessOutcome").asText()).isEqualTo("APPROVED");
-        assertThat(detail.path("requestSnapshot").path("source").path("captureMode").asText()).isEqualTo("MANUAL_PAN");
+        assertThat(detail.path("requestSnapshot").path("source").path("captureMode").asText()).isEqualTo("MAGSTRIPE_FIXTURE");
         assertThat(detail.toString()).doesNotContain("9999990000000014","encrypted_payload","expiryYymm","track2");
         assertThat(db.queryForMap("SELECT source_profile_id,card_input_id FROM transaction_executions WHERE id=?",UUID.fromString(id)))
-            .containsEntry("source_profile_id",null).containsEntry("card_input_id",card);
+            .containsEntry("source_profile_id",UUID.fromString(source)).containsEntry("card_input_id",card);
     }
     @Test void fixtureIsSingleUseButSameKeyReplaySurvivesExpiry()throws Exception{
         var input=manualSource();input.remove("pan");input.remove("expiryYymm");
@@ -283,9 +302,9 @@ class RetailIntegrationTest {
             .isEqualTo(UUID.fromString("20000000-0000-0000-0000-000000000101"));
     }
     @Test void expiredOwnedAndTerminalBoundInputsAreEnforced()throws Exception{
-        String card=prepareSource(manualSource(),201).path("cardInputId").asText();
+        String card=prepareSource(fixtureSource(),201).path("cardInputId").asText();
         var request=preparedBody(card);
-        request.put("terminalId","40000000-0000-0000-0000-000000000101");
+        request.put("terminalId","40000000-0000-0000-0000-000000000102");
         assertThat(submit(UUID.randomUUID().toString(),request,422).path("errorCode").asText()).isEqualTo("CARD_INPUT_CONTEXT_MISMATCH");
         request.put("terminalId",terminal);
         String tester=token;token=loginAs("admin");
@@ -306,12 +325,12 @@ class RetailIntegrationTest {
         input=manualSource();input.put("captureMode","ICC_FIXTURE");prepareSource(input,422);
         input=manualSource();input.put("sourceProfileId",source);prepareSource(input,400);
         input=manualSource();input.put("pin","123456");prepareSource(input,400);
-        String card=prepareSource(manualSource(),201).path("cardInputId").asText();
+        String card=prepareSource(fixtureSource(),201).path("cardInputId").asText();
         var ambiguous=preparedBody(card);ambiguous.put("sourceProfileId",source);
         submit(UUID.randomUUID().toString(),ambiguous,400);
     }
     @Test void twoKeysCannotConsumeOneCardInputTwice()throws Exception{
-        UUID card=UUID.fromString(prepareSource(manualSource(),201).path("cardInputId").asText());
+        UUID card=UUID.fromString(prepareSource(fixtureSource(),201).path("cardInputId").asText());
         var request=new ExecutionService.Create("MOCK","RETAIL",null,UUID.fromString(terminal),"150000","VND",null,null,card);
         var start=new CountDownLatch(1);
         try(var pool=Executors.newFixedThreadPool(2)){
@@ -397,7 +416,7 @@ class RetailIntegrationTest {
             Thread.sleep(100);
         }
         assertThat(completed.path("businessOutcome").asText()).isEqualTo("APPROVED");
-        assertThat(completed.path("responseCode").asText()).isEqualTo("MOCK_APPROVED");
+        assertThat(completed.path("responseCode").asText()).isEqualTo("00");
         assertThat(completed.path("timeline").size()).isGreaterThanOrEqualTo(3);
         assertThat(submit(key,body("500000"),200).get("executionId").asText()).isEqualTo(id);
         assertThat(db.queryForObject("SELECT count(*) FROM send_attempts WHERE execution_id=?",Integer.class,UUID.fromString(id))).isEqualTo(1);
@@ -411,7 +430,7 @@ class RetailIntegrationTest {
         mvc.perform(get("/demo.js")).andExpect(status().isOk());
         mvc.perform(get("/demo.css")).andExpect(status().isOk());
         mvc.perform(get("/api/v1/executions")).andExpect(status().isUnauthorized());
-        for(String route:List.of("/pos","/pos/retail","/mobile/retail","/admin/executions/demo"))
+        for(String route:List.of("/pos","/pos/retail","/pos/balance","/atm","/atm/cash","/atm/balance","/atm/mini-statement","/admin/executions/demo"))
             mvc.perform(get(route)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
     }
     @Test void validationRejectsOverflowAndIdentityInjection()throws Exception{
@@ -446,7 +465,7 @@ class RetailIntegrationTest {
         worker.stop();
         try {
             UUID user=db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class);
-            var request=new ExecutionService.Create("MOCK","RETAIL",UUID.fromString(source),UUID.fromString(terminal),"45678","VND","MANUAL",null);
+            var request=fixtureRequest(user,"45678");
             UUID id=service.create(user,UUID.randomUUID().toString(),request).id();
             // Mô phỏng đã nhận quyền gửi rồi tiến trình mất trước khi ghi phản hồi.
             db.update("UPDATE transaction_executions SET delivery_status='SENDING',business_outcome='UNKNOWN',send_started_at=now(),response_deadline_at=now()+interval '30 seconds' WHERE id=?",id);
@@ -461,7 +480,7 @@ class RetailIntegrationTest {
     @Test void concurrentRequestsProduceOneExecution()throws Exception{
         UUID user=db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class);
         String key=UUID.randomUUID().toString();
-        var request=new ExecutionService.Create("MOCK","RETAIL",UUID.fromString(source),UUID.fromString(terminal),"34567","VND","MANUAL",null);
+        var request=fixtureRequest(user,"34567");
         try(var pool=Executors.newFixedThreadPool(6)){
             var latch=new CountDownLatch(1);
             List<Future<ExecutionService.Submission>> futures=new ArrayList<>();
@@ -477,7 +496,7 @@ class RetailIntegrationTest {
         synchronized(worker){
             UUID user=db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class);
             String key=UUID.randomUUID().toString();
-            var request=new ExecutionService.Create("MOCK","RETAIL",UUID.fromString(source),UUID.fromString(terminal),"12345","VND","MANUAL",null);
+            var request=fixtureRequest(user,"12345");
             UUID[] execution={null};
             assertThatThrownBy(()->transactions.executeWithoutResult(status->{
                 execution[0]=service.create(user,key,request).id();
@@ -537,9 +556,9 @@ class RetailIntegrationTest {
     }
     @Test void createRacingCloseEitherReturnsExistingOrBlocksCreation()throws Exception{
         UUID user=db.queryForObject("SELECT id FROM app_users WHERE username='tester'",UUID.class);
-        var request=new ExecutionService.Create("MOCK","RETAIL",UUID.fromString(source),UUID.fromString(terminal),"150000","VND","MANUAL",null);
         try(var pool=Executors.newFixedThreadPool(2)){
             for(int i=0;i<5;i++){
+                var request=fixtureRequest(user,"150000");
                 String key=UUID.randomUUID().toString();
                 var gate=new CountDownLatch(1);
                 var create=pool.submit(()->{
@@ -602,8 +621,8 @@ class RetailIntegrationTest {
                         String id=submit(key,body("150000"),202).get("executionId").asText();
                         // Đổi binding sau khi tạo: execution vẫn phải gửi đến phiên bản đã chụp.
                         db.update("""
-                            UPDATE active_configuration_bindings SET connection_version_id='60000000-0000-0000-0000-000000000001',
-                            message_template_version_id='70000000-0000-0000-0000-000000000001'
+                            UPDATE active_configuration_bindings SET connection_version_id='60000000-0000-0000-0000-000000000012',
+                            message_template_version_id='70000000-0000-0000-0000-000000000012'
                             WHERE environment='MOCK' AND transaction_type='RETAIL'
                             """);
                         worker.tick();
@@ -623,8 +642,8 @@ class RetailIntegrationTest {
                 }
             } finally {
                 db.update("""
-                    UPDATE active_configuration_bindings SET connection_version_id='60000000-0000-0000-0000-000000000001',
-                    message_template_version_id='70000000-0000-0000-0000-000000000001'
+                    UPDATE active_configuration_bindings SET connection_version_id='60000000-0000-0000-0000-000000000012',
+                    message_template_version_id='70000000-0000-0000-0000-000000000012'
                     WHERE environment='MOCK' AND transaction_type='RETAIL'
                     """);
             }

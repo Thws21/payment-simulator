@@ -47,7 +47,6 @@ export function useRetail(transactionType = "RETAIL", { loadCatalog = true } = {
   const detail = viewing.data;
   const lookup = useCallback(async signal => {
     const saved = loadPending(actorId); if (!saved) return true;
-    if (saved.executionId) { if (actor.current === actorId) select(saved.executionId); return true; }
     try {
       const result = await call(`/submissions/${encodeURIComponent(saved.key)}`, { signal });
       if (signal?.aborted || actor.current !== actorId || loadPending(actorId)?.key !== saved.key) return true;
@@ -57,7 +56,17 @@ export function useRetail(transactionType = "RETAIL", { loadCatalog = true } = {
       if (signal?.aborted || actor.current !== actorId || loadPending(actorId)?.key !== saved.key) return true;
       if (error.status === 410 && error.code === "SUBMISSION_CLOSED") { save(null); setMessage("Khóa cũ đã được backend khép. Có thể tạo ý định mới."); return true; }
       if (error.status === 404 && error.code === "SUBMISSION_NOT_FOUND_YET") {
-        if (!saved.lookupNotFound) save({ ...saved, lookupNotFound: true });
+        if (saved.executionId) {
+          try {
+            await call(`/executions/${encodeURIComponent(saved.executionId)}`, { signal });
+            return true;
+          } catch (readError) {
+            if (readError.status !== 404 || readError.code !== "EXECUTION_NOT_FOUND") throw readError;
+          }
+          if (signal?.aborted || actor.current !== actorId || loadPending(actorId)?.key !== saved.key || loadPending(actorId)?.executionId !== saved.executionId) return true;
+          // Chỉ bỏ reference không còn đọc được; giữ khóa đến khi backend xác nhận khép.
+          save({ ...saved, executionId: null, completed: false, lookupNotFound: true }); select(null);
+        } else if (!saved.lookupNotFound) save({ ...saved, lookupNotFound: true });
         setMessage("Chưa xác định tiếp nhận. Giữ nguyên khóa và tiếp tục tra cứu; không gửi lại giao dịch."); return false;
       }
       throw error;
@@ -113,7 +122,7 @@ export function useRetail(transactionType = "RETAIL", { loadCatalog = true } = {
   function clear() { if (pending?.rejected || isResolved(tracked.data)) { save(null); select(null); setMessage(""); } }
   return { pending, busy, message: storageError || message || viewing.error, readStale: !!viewing.error, catalog, detail, canCreate, send, clear, closeSubmission, select,
     resolve: () => act(() => lookup()), refreshDetail: () => act(() => viewing.refresh()),
-    reverse: (id, reversalReason, mockScenario) => send({ transactionType: "REVERSAL", originalExecutionId: id, reversalReason, mockScenario }, `/executions/${id}/reversals`, { reversalReason, mockScenario }),
+    reverse: (id, reversalReason) => send({ transactionType: "REVERSAL", originalExecutionId: id, reversalReason }, `/executions/${id}/reversals`, { reversalReason }),
     recordCash: (id, cashOutcome) => act(async () => { const result = await call(`/executions/${id}/cash-outcome`, { method: "POST", body: { cashOutcome } });
       if (actor.current !== actorId) return; (id === pending?.executionId ? tracked : selected).accept(result); select(id); }),
     prepareCardInput: body => act(() => call("/card-inputs", { method: "POST", body })),

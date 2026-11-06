@@ -36,7 +36,7 @@ export default function ExecutionDetail({ detail, refresh, onCashOutcome, onReve
         <dt>Xử lý PIN</dt><dd>{detail.requestSnapshot.source.pinMode}</dd>
       </>}
     </dl>
-    {detail.transactionType === "BALANCE_INQUIRY" && <section><h3>Số dư từ phản hồi mock</h3>
+    {detail.transactionType === "BALANCE_INQUIRY" && <section><h3>Số dư từ phản hồi</h3>
       {(detail.balanceObservations || []).map((balance) => <p key={balance.balanceType}>{balance.balanceType === "AVAILABLE" ? "Khả dụng" : "Sổ cái"}: {formatMoney(balance.amountMinor, balance.currency)} · {formatDate(balance.observedAt)}</p>)}
       {detail.balanceDataStatus !== "VALID" && <p>{["ACCEPTED", "SENDING", "WAITING_RESPONSE"].includes(detail.deliveryStatus) ? "Đang chờ phản hồi số dư."
         : detail.balanceDataStatus === "OVERFLOW" ? "Số dư vượt giới hạn hiển thị." : "Không đọc được số dư."}</p>}

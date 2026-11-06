@@ -38,17 +38,20 @@ class SubmissionServiceTest {
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate db;
     @Autowired TransactionTemplate transactions;
-    String token;
-    @BeforeEach void login()throws Exception{token=loginAs("tester");}
+    @Autowired vn.acq.simulator.cardinput.CardInputService cards;
+    final Map<String,UUID> inputs=new ConcurrentHashMap<>();
+    String token; String testerToken;
+    @BeforeEach void login()throws Exception{token=loginAs("tester");testerToken=token;}
     String loginAs(String actor)throws Exception{
         return json.readTree(mvc.perform(post("/api/v1/auth/login").contentType("application/json")
             .content(json.writeValueAsString(Map.of("username",actor,"password","IntegrationOnly123!"))))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("accessToken").asText();
     }
-    // Fixture độc lập: Retail MOCK_JSON, VND, nguồn và POS từ migration thử nghiệm.
-    Map<String,Object> body(String amount){return Map.of("environment","MOCK","transactionType","RETAIL",
-        "sourceProfileId","20000000-0000-0000-0000-000000000001",
-        "terminalId","40000000-0000-0000-0000-000000000001","amountMinor",amount,"currency","VND");}
+    Map<String,Object> body(String amount){
+        UUID actor=UUID.fromString(token.equals(testerToken)?"10000000-0000-0000-0000-000000000002":"10000000-0000-0000-0000-000000000001");
+        UUID card=inputs.computeIfAbsent(token+":"+amount,k->(UUID)cards.prepare(actor,new vn.acq.simulator.cardinput.CardInputService.Input("MOCK","RETAIL",UUID.fromString("40000000-0000-0000-0000-000000000101"),"MAGSTRIPE_FIXTURE",UUID.fromString("20000000-0000-0000-0000-000000000101"),null,null,"NO_PIN")).get("cardInputId"));
+        return Map.of("environment","MOCK","transactionType","RETAIL","cardInputId",card,"terminalId","40000000-0000-0000-0000-000000000101","amountMinor",amount,"currency","VND");
+    }
     JsonNode submit(String key,String amount,int expected)throws Exception{
         return json.readTree(mvc.perform(post("/api/v1/executions").header("Authorization","Bearer "+token)
             .header("Idempotency-Key",key).contentType("application/json").content(json.writeValueAsString(body(amount))))

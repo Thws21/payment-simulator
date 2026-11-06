@@ -39,13 +39,15 @@ class RecoveryTest {
             INSERT INTO connection_versions(id,profile_id,environment,version_no,settings,created_by)
             SELECT ?,profile_id,environment,1000+(SELECT count(*) FROM connection_versions),
                 settings||'{"persistent":true,"host":"127.0.0.1","port":9,"connectTimeoutMs":100}'::jsonb,created_by
-            FROM connection_versions WHERE id='60000000-0000-0000-0000-000000000001'
+            FROM connection_versions WHERE id='60000000-0000-0000-0000-000000000012'
             """,version);
         db.update("UPDATE active_configuration_bindings SET connection_version_id=? WHERE transaction_type='RETAIL' AND environment='MOCK'",version);
     }
-    UUID accepted(){return service.create(UUID.fromString("10000000-0000-0000-0000-000000000002"),UUID.randomUUID().toString(),
-        new ExecutionService.Create("MOCK","RETAIL",UUID.fromString("20000000-0000-0000-0000-000000000001"),
-            UUID.fromString("40000000-0000-0000-0000-000000000001"),"100","VND",null,null)).id();}
+    UUID accepted(){
+        UUID user=UUID.fromString("10000000-0000-0000-0000-000000000002"),pos=UUID.fromString("40000000-0000-0000-0000-000000000101");
+        UUID card=(UUID)cards.prepare(user,new vn.acq.simulator.cardinput.CardInputService.Input("MOCK","RETAIL",pos,"MAGSTRIPE_FIXTURE",UUID.fromString("20000000-0000-0000-0000-000000000101"),null,null,"NO_PIN")).get("cardInputId");
+        return service.create(user,UUID.randomUUID().toString(),new ExecutionService.Create("MOCK","RETAIL",null,pos,"100","VND",null,null,card)).id();
+    }
     Map<String,Object> row(UUID id){return db.queryForMap("SELECT * FROM transaction_executions WHERE id=?",id);}
     void started(UUID id,int timeout){tx.executeWithoutResult(s->repository.start(id,timeout,true));}
     @Test void onePersistentIntentCannotBeClaimedTwice(){

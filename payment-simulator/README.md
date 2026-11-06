@@ -90,4 +90,4 @@ npm run build
 docker compose -f infra/retail-acceptance.compose.yaml run --rm go-tests
 ```
 
-Xem [kiến trúc](docs/architecture.md), [bảng lệnh/cổng](docs/run-commands.md), [quy tắc nghiệp vụ](docs/mvp-business-rules.md) và [OpenAPI](docs/api/openapi.yaml). Tài liệu nghiệm thu cũ mô tả trạng thái tại ngày ghi nhận, không phải lựa chọn runtime hiện tại.
+Xem [đặc tả nghiệp vụ](docs/superpowers/specs/2026-11-02-acq-business-spec.md), [đặc tả UI/UX](docs/superpowers/specs/dac-ta-ui-ux-pos-atm.md), [đặc tả kiểm thử](docs/superpowers/specs/2026-11-02-acq-test-spec.md) và [OpenAPI](docs/api/openapi.yaml).

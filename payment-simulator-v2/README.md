@@ -1,6 +1,10 @@
-# Payment simulator v2
+# Vận hành Payment Simulator v2
 
-Web POS/ATM và ACQ Server nằm riêng trong thư mục này. V2 không khởi động, gắn volume, migrate hoặc đọc DB cũ. Tài liệu chức năng hiện hành và tiến độ ở [kế hoạch](docs/plans/2026-12-10-acq-web-pos-atm-v2-plan.md); hợp đồng v2 ở [OpenAPI](docs/api/openapi.yaml).
+Tài liệu này hướng dẫn cấu hình, khởi động và quản trị phiên bản v2. Xem [README ở gốc repo](../README.md) để tìm hiểu mục đích, chức năng, kiến trúc và quy trình sử dụng lần đầu.
+
+Web POS và ACQ Server nằm riêng trong thư mục này, dùng PostgreSQL v2 độc lập. Compose không khởi động NAPAS Simulator hoặc ISS/WAY4; các peer này cần được cung cấp riêng. Giao diện ATM hiện bị tắt (`ATM_ENABLED = false`), còn Reversal phụ thuộc policy tích hợp đã xác minh. Tiến độ và giới hạn ở [kế hoạch](docs/plans/2026-12-10-acq-web-pos-atm-v2-plan.md); hợp đồng API ở [OpenAPI](docs/api/openapi.yaml).
+
+Các lệnh bên dưới chạy từ thư mục `payment-simulator-v2/`. Dùng PowerShell 7, Java 21, Maven 3.9, Node.js >=22.12, npm và Docker Desktop Linux containers. Docker Compose v2 cần hỗ trợ `!override` để chạy cấu hình HTTP. Khi Java/Maven/npm chưa có trong `PATH`, cấu hình `JAVA_HOME` hoặc truyền đường dẫn công cụ qua các tham số script.
 
 ## Khởi động độc lập
 
@@ -13,36 +17,36 @@ Các biến HTTP riêng trong `.env`:
 ```dotenv
 V2_HTTP_BIND=0.0.0.0
 V2_HTTP_PORT=8084
-V2_HTTP_ALLOWED_ORIGINS=http://localhost:8084,http://127.0.0.1:8084,http://10.145.54.144:8084
+V2_HTTP_ALLOWED_ORIGINS=http://localhost:8084,http://127.0.0.1:8084
 ```
 
-Thay IP cuối bằng IP LAN hiện tại của máy chủ nếu IP thay đổi. Các biến `V2_WEB_BIND`, `V2_WEB_PORT`, `V2_WS_ALLOWED_ORIGINS` vẫn dành cho HTTPS, không cần đổi qua lại bằng tay. Origin phải khớp giao thức/IP hoặc hostname/cổng, không có path hoặc dấu `/` cuối.
+Nếu chỉ dùng trên máy local, đổi `V2_HTTP_BIND=127.0.0.1`. Khi mở qua LAN, giữ bind phù hợp và thêm `http://<IP-LAN-máy-chủ>:8084` vào `V2_HTTP_ALLOWED_ORIGINS`. Các biến `V2_WEB_BIND`, `V2_WEB_PORT`, `V2_WS_ALLOWED_ORIGINS` vẫn dành cho HTTPS, không cần đổi qua lại bằng tay. Origin phải khớp giao thức/IP hoặc hostname/cổng, không có path hoặc dấu `/` cuối.
+
+Lần đầu chạy HTTP, không cần OpenSSL:
+
+```powershell
+./scripts/start-app.ps1 -Initialize -Protocol http
+node scripts/verify-app.mjs http://localhost:8084
+```
 
 Khi artifact đã build, chuyển sang HTTP:
 
 ```powershell
-cd D:\Cty\payment-simulator-v2
 ./scripts/start-app.ps1 -Protocol http -SkipBuild
 node scripts/verify-app.mjs http://localhost:8084
 ```
 
-Truy cập từ máy khác: `http://10.145.54.144:8084`. WebSocket tự dùng `ws://`. Trên bản cài mới, `-Initialize -ConfigureOnly -Protocol http` tạo cấu hình mà không yêu cầu OpenSSL/chứng chỉ. Bỏ `-SkipBuild` khi cần build lại source (Maven/npm phải có trong PATH hoặc truyền đường dẫn như ví dụ HTTPS bên dưới).
+Truy cập từ máy khác qua `http://<IP-LAN-máy-chủ>:8084` sau khi đã thêm origin tương ứng. WebSocket tự dùng `ws://`. Trên bản cài mới, `-Initialize -ConfigureOnly -Protocol http` chỉ tạo cấu hình, cho phép sửa `.env` trước khi build/chạy. Bỏ `-SkipBuild` khi cần build lại source.
 
 HTTP dùng cookie `ACQV2HTTPSESSION`, vẫn HttpOnly nhưng không Secure; HTTPS giữ cookie `ACQV2SESSION` với Secure=true. Hai tên khác nhau tránh xung đột với cookie HTTPS cũ. UUID chống trùng dùng `crypto.getRandomValues()` nếu `randomUUID()` không có trên HTTP LAN. Không dùng Math.random hoặc tự gửi lại giao dịch. HTTP không mã hóa kênh truyền, chỉ dùng trong mạng kiểm thử được kiểm soát.
 
-Trên máy chủ, mở PowerShell **Run as administrator** nếu cần cho phép truy cập qua firewall. Rule sau chỉ mở TCP 8084 cho subnet của Wi-Fi và IP máy chủ hiện tại; không đổi loại mạng công ty:
+Nếu máy khác không kết nối được, kiểm tra địa chỉ bind, danh sách origin và firewall máy chủ. Từ máy khách có thể kiểm tra cổng bằng lệnh sau, thay địa chỉ giữ chỗ bằng IP máy chủ:
 
 ```powershell
-New-NetFirewallRule -Name 'ACQ-V2-HTTP-LAN-8084' `
-  -DisplayName 'ACQ v2 HTTP LAN 8084' `
-  -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8084 `
-  -LocalAddress 10.145.54.144 -RemoteAddress LocalSubnet `
-  -InterfaceAlias 'Wi-Fi' -Profile Any
+Test-NetConnection -ComputerName '<IP-LAN-máy-chủ>' -Port 8084
 ```
 
-Máy đang có profile Public nên rule giới hạn Private/Domain sẽ không áp dụng. Điều chỉnh IP/interface đúng máy thực tế; nếu rule cùng tên đã có thì kiểm tra rule hiện hữu trước khi tạo lại. Trong lượt triển khai, Windows từ chối tạo rule do thiếu quyền Administrator; truy cập từ chính máy chủ qua IP LAN đã đạt, chưa kiểm chứng từ một máy LAN khác.
-
-Máy khách kiểm tra bằng `Test-NetConnection 10.145.54.144 -Port 8084`, sau đó mở URL HTTP trên. Không cần chứng chỉ cho chế độ này.
+Nếu cần mở firewall, chỉ cho phép cổng HTTP trên interface/subnet kiểm thử phù hợp. HTTP không yêu cầu chứng chỉ.
 
 Đổi về HTTPS:
 
@@ -55,20 +59,17 @@ HTTPS lại dùng cấu hình `V2_WEB_*`, TLS và Secure cookie. Nếu khởi t�
 
 ### Khởi tạo HTTPS
 
-Cần Java 21, Maven 3.9, Node >=22.12, npm và Docker Desktop Linux đang chạy. PowerShell 7 được dùng cho các script. `openssl` chỉ cần cho lần tạo chứng chỉ HTTPS local đầu tiên; có thể truyền đường dẫn bản OpenSSL của Git for Windows.
+`openssl` chỉ cần cho lần tạo chứng chỉ HTTPS local đầu tiên; có thể truyền đường dẫn bản OpenSSL của Git for Windows. Khi các công cụ đã có trong `PATH`:
 
 ```powershell
-cd D:\Cty\payment-simulator-v2
-$env:JAVA_HOME='C:\Program Files\Eclipse Adoptium\jdk-21.0.11.10-hotspot'
-./scripts/start-app.ps1 -Initialize `
-  -Maven 'C:\Users\Admin\Downloads\apache-maven-3.9.16\bin\mvn.cmd' `
-  -Npm 'C:\Program Files\nodejs\npm.cmd' `
-  -OpenSsl 'C:\Program Files\Git\usr\bin\openssl.exe'
+./scripts/start-app.ps1 -Initialize -Protocol https
 ```
+
+Nếu công cụ nằm ngoài `PATH`, truyền `-Maven <đường-dẫn-mvn.cmd>`, `-Npm <đường-dẫn-npm.cmd>` hoặc `-OpenSsl <đường-dẫn-openssl.exe>`; đặt `JAVA_HOME` theo JDK 21 đã cài.
 
 Script sinh `.env` riêng với mật khẩu ADMIN/TESTER, mật khẩu DB, khóa mã hóa thẻ và management secret ngẫu nhiên. Không in chúng ra terminal và không thay file đã có. Xem thông tin đăng nhập trong `.env` local đã Git ignore. Tên tài khoản mặc định là `Admin` và `Tester`, phân biệt hoa/thường. Tester ban đầu được tạo bằng service quản trị, có `created_by` trỏ ADMIN. Seed chạy lại giữ mật khẩu, auth_version, khóa/mở khóa và các sửa đổi hiện hữu.
 
-`-ConfigureOnly` chỉ chuẩn bị cấu hình/chứng chỉ, chưa build hoặc chạy container. `-BuildOnly` build image nhưng chưa chạy. `-SkipBuild` dùng JAR và frontend `dist` đã build; vẫn dựng image từ các artifact đó. Backend JAR luôn lấy từ `backend/target/cli` để tách khỏi output IDE.
+`-ConfigureOnly` chỉ chuẩn bị cấu hình/chứng chỉ, chưa build hoặc chạy container. `-BuildOnly` build image nhưng chưa chạy. `-SkipBuild` dùng JAR và frontend `dist` đã build; vẫn dựng image từ các artifact đó. Backend JAR luôn lấy từ `backend/target/cli` để tách khỏi output IDE. Bước build trong script bỏ qua Java tests; chạy bộ kiểm thử riêng theo mục cuối tài liệu.
 
 Compose project cố định `acq-v2` gồm:
 
@@ -97,7 +98,6 @@ ADMIN chọn **Đổi mật khẩu** trong menu quản trị, nhập mật khẩ
 Khi quên mật khẩu, tại máy chủ chạy PowerShell (hỗ trợ 5.1), trong thư mục v2:
 
 ```powershell
-cd D:\Cty\payment-simulator-v2
 .\scripts\reset-admin-password.ps1
 ```
 
@@ -134,10 +134,12 @@ Script tự nạp thư viện HTTP cho PowerShell 5.1 và đọc `V2_MANAGEMENT_
 ## Kiểm chứng và giới hạn nghiệm thu
 
 ```powershell
-mvn -f backend/pom.xml '-Dv2.build.directory=D:/Cty/payment-simulator-v2/backend/target/cli' clean verify
+$v2Root = (Get-Location).Path.Replace('\', '/')
+mvn -f backend/pom.xml "-Dv2.build.directory=$v2Root/backend/target/cli" clean verify
+npm --prefix frontend ci
 npm --prefix frontend test
 npm --prefix frontend run build
-node --test scripts/napas-connection.test.mjs scripts/start-app.test.mjs
+node --test scripts/napas-connection.test.mjs scripts/start-app.test.mjs scripts/compose-protocol.test.mjs scripts/reset-admin-password.test.mjs
 docker compose --project-name acq-v2 --env-file .env -f infra/compose.v2.yaml config --quiet
 ```
 

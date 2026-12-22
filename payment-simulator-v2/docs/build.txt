@@ -1,0 +1,27 @@
+-------------khởi động ứng dụng-----------------------------------------
+# HTTPS
+.\scripts\start-app.ps1 -Protocol https -SkipBuild
+
+# HTTP
+.\scripts\start-app.ps1 -Protocol http -SkipBuild
+
+-------------restart backend-----------------------------------------------
+cd D:\Cty\payment-simulator-v2
+docker compose --project-name acq-v2 --env-file .env `
+  -f infra/compose.v2.yaml -f infra/compose.http.yaml restart backend
+
+
+-------------áp dụng cấu hình .env mới-------------------------------------
+docker compose --project-name acq-v2 --env-file .env `
+  -f infra/compose.v2.yaml -f infra/compose.http.yaml `
+  up -d --no-deps --force-recreate --wait backend
+
+-------------kết nối napas-------------------------------------------------
+cd D:\Cty\payment-simulator-v2
+.\scripts\napas-connection.ps1 connect
+
+--------------script đặt lại mật khẩu admin ------------------------------------
+cd D:\Cty\payment-simulator-v2
+.\scripts\reset-admin-password.ps1
+
+------------------------------------------------------------------------------

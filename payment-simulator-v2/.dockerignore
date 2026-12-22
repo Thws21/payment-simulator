@@ -1,0 +1,12 @@
+**
+!backend/
+!backend/Dockerfile
+!backend/target/
+!backend/target/cli/
+!backend/target/cli/acq-server-v2-0.2.0-SNAPSHOT.jar
+!frontend/
+!frontend/Dockerfile
+!frontend/dist/
+!frontend/dist/**
+!infra/
+!infra/web.conf

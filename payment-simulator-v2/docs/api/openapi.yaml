@@ -1,0 +1,2342 @@
+openapi: 3.0.3
+info:
+  title: ACQ Server v2 API
+  version: 0.2.0
+  description: >-
+    Hợp đồng triển khai v2. Session ở bộ nhớ server, idle 30 ngày;
+    restart ACQ yêu cầu đăng nhập lại. Cookie HttpOnly, Secure khi triển khai HTTPS.
+servers:
+  - url: http://localhost:8084/api/v1
+    description: Optional LAN test HTTP reverse proxy
+  - url: https://localhost:8443/api/v1
+    description: Isolated v2 HTTPS reverse proxy
+  - url: /api/v1
+paths:
+  /auth/password:
+    post:
+      operationId: changeAdminPassword
+      description: Active ADMIN only. Verify current password; atomically update hash/auth_version and revoke all ADMIN sessions after commit. Environment password is not a fallback Web login credential.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: {type: string, format: password, pattern: '^[!-~]{8,128}$', writeOnly: true}
+                newPassword: {type: string, format: password, pattern: '^[!-~]{8,128}$', writeOnly: true}
+      responses:
+        '200': {description: ADMIN_PASSWORD_CHANGED; cookie cleared, all ADMIN sessions revoked}
+        '400': {description: INVALID_REQUEST}
+        '401': {description: AUTHENTICATION_REQUIRED}
+        '403': {description: ACCESS_DENIED or CSRF_INVALID}
+        '422': {description: CURRENT_PASSWORD_INCORRECT}
+  /auth/csrf:
+    get:
+      operationId: issueCsrfToken
+      security: []
+      responses:
+        '200':
+          description: CSRF_TOKEN_ISSUED; frontend giữ token ở bộ nhớ, lấy lại sau login/logout.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/ApiResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        required: [headerName, token]
+                        properties:
+                          headerName: {type: string, enum: [X-CSRF-TOKEN]}
+                          token: {type: string}
+  /auth/login:
+    post:
+      operationId: login
+      security: [{csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [username, password]
+              properties:
+                username:
+                  type: string
+                  description: Phân biệt hoa thường, trim hai đầu trước khi xác thực.
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 128
+                  pattern: '^[!-~]{8,128}$'
+      responses:
+        '200':
+          description: LOGIN_SUCCESS; cookie ACQV2SESSION đổi ID, các máy khác giữ phiên riêng.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/ApiResponse'}
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          user: {$ref: '#/components/schemas/CurrentUser'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401':
+          description: LOGIN_FAILED; INVALID_CREDENTIALS hoặc ACCOUNT_LOCKED/ACCOUNT_DELETED sau mật khẩu đúng.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApiResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /auth/me:
+    get:
+      operationId: currentUser
+      security: [{session: []}]
+      responses:
+        '200':
+          description: CURRENT_USER_FETCHED
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/ApiResponse'}
+                  - type: object
+                    properties:
+                      data: {$ref: '#/components/schemas/CurrentUser'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+  /auth/logout:
+    post:
+      operationId: logout
+      security: [{session: [], csrf: []}]
+      responses:
+        '200':
+          description: LOGOUT_SUCCESS, data=null; chỉ hủy phiên hiện tại, không tăng auth_version.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ApiResponse'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /users:
+    get:
+      operationId: listTesters
+      security: [{session: []}]
+      description: Chỉ ADMIN; mặc định bỏ tài khoản DELETED.
+      parameters:
+        - in: query
+          name: keyword
+          schema: {type: string}
+        - in: query
+          name: page
+          schema: {type: integer, minimum: 0, default: 0}
+        - in: query
+          name: size
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - in: query
+          name: role
+          schema: {type: string, enum: [TESTER]}
+        - in: query
+          name: status
+          schema: {type: string, enum: [ACTIVE, LOCKED, DELETED]}
+      responses:
+        "200":
+          description: Danh sách theo phạm vi người dùng.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TesterPageEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+    post:
+      operationId: createTester
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TesterCreate"}
+      responses:
+        "201":
+          description: Đã tạo thành công.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TesterEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /users/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/EntityId"}
+    get:
+      operationId: getTester
+      security: [{session: []}]
+      responses:
+        "200":
+          description: Chi tiết theo phạm vi đọc.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TesterEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+    patch:
+      operationId: updateTester
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; username hoặc loại thiết bị không được thay đổi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TesterPatch"}
+      responses:
+        "200":
+          description: Đã cập nhật.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TesterEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+    delete:
+      operationId: deleteTester
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; không xóa lịch sử. Tester phải LOCKED, có phụ thuộc thì SOFT; danh mục có phụ thuộc thì DEACTIVATED.
+      responses:
+        "200":
+          description: Kết quả xóa hoặc ngừng sử dụng.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeletionEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /merchants:
+    get:
+      operationId: listMerchants
+      security: [{session: []}]
+      description: ADMIN đọc tất cả, TESTER chỉ merchant active.
+      parameters:
+        - in: query
+          name: keyword
+          schema: {type: string}
+        - in: query
+          name: page
+          schema: {type: integer, minimum: 0, default: 0}
+        - in: query
+          name: size
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - in: query
+          name: active
+          schema: {type: boolean}
+      responses:
+        "200":
+          description: Danh sách theo phạm vi người dùng.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MerchantPageEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+    post:
+      operationId: createMerchant
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/MerchantCreate"}
+      responses:
+        "201":
+          description: Đã tạo thành công.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MerchantEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /merchants/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/EntityId"}
+    get:
+      operationId: getMerchant
+      security: [{session: []}]
+      responses:
+        "200":
+          description: Chi tiết theo phạm vi đọc.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MerchantEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+    patch:
+      operationId: updateMerchant
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; username hoặc loại thiết bị không được thay đổi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/MerchantPatch"}
+      responses:
+        "200":
+          description: Đã cập nhật.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MerchantEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+    delete:
+      operationId: deleteMerchant
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; không xóa lịch sử. Tester phải LOCKED, có phụ thuộc thì SOFT; danh mục có phụ thuộc thì DEACTIVATED.
+      responses:
+        "200":
+          description: Kết quả xóa hoặc ngừng sử dụng.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeletionEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /terminals:
+    get:
+      operationId: listTerminals
+      security: [{session: []}]
+      description: HISTORY chỉ thiết bị đã có giao dịch trong phạm vi đọc, gồm inactive; CATALOG tester chỉ thiết bị khả dụng.
+      parameters:
+        - in: query
+          name: keyword
+          schema: {type: string}
+        - in: query
+          name: page
+          schema: {type: integer, minimum: 0, default: 0}
+        - in: query
+          name: size
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - in: query
+          name: active
+          schema: {type: boolean}
+        - in: query
+          name: terminalType
+          schema: {type: string, enum: [POS, ATM]}
+        - in: query
+          name: merchantId
+          schema: {type: string, format: uuid}
+        - in: query
+          name: transactionType
+          schema: {type: string, enum: [RETAIL, CASH, BALANCE_INQUIRY, MINI_STATEMENT]}
+        - in: query
+          name: purpose
+          schema: {type: string, enum: [CATALOG, HISTORY], default: CATALOG}
+      responses:
+        "200":
+          description: Danh sách theo phạm vi người dùng.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TerminalPageEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+    post:
+      operationId: createTerminal
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TerminalCreate"}
+      responses:
+        "201":
+          description: Đã tạo thành công.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TerminalEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /terminals/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/EntityId"}
+    get:
+      operationId: getTerminal
+      security: [{session: []}]
+      responses:
+        "200":
+          description: Chi tiết theo phạm vi đọc.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TerminalEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+    patch:
+      operationId: updateTerminal
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; username hoặc loại thiết bị không được thay đổi.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/TerminalPatch"}
+      responses:
+        "200":
+          description: Đã cập nhật.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TerminalEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+    delete:
+      operationId: deleteTerminal
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; không xóa lịch sử. Tester phải LOCKED, có phụ thuộc thì SOFT; danh mục có phụ thuộc thì DEACTIVATED.
+      responses:
+        "200":
+          description: Kết quả xóa hoặc ngừng sử dụng.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DeletionEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /users/{id}/lock:
+    parameters:
+      - {$ref: "#/components/parameters/EntityId"}
+    post:
+      operationId: lockTester
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; khóa/reset tăng auth_version, mở khóa không tăng; thu hồi phiên sau commit.
+      responses:
+        "200":
+          description: Trạng thái mới; lặp cùng trạng thái không tăng auth_version.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserStateEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /users/{id}/unlock:
+    parameters:
+      - {$ref: "#/components/parameters/EntityId"}
+    post:
+      operationId: unlockTester
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; khóa/reset tăng auth_version, mở khóa không tăng; thu hồi phiên sau commit.
+      responses:
+        "200":
+          description: Trạng thái mới; lặp cùng trạng thái không tăng auth_version.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UserStateEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /users/{id}/reset-password:
+    parameters:
+      - {$ref: "#/components/parameters/EntityId"}
+    post:
+      operationId: resetTesterPassword
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; khóa/reset tăng auth_version, mở khóa không tăng; thu hồi phiên sau commit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [newPassword]
+              properties:
+                newPassword: {$ref: "#/components/schemas/Password"}
+      responses:
+        "200":
+          description: Đã đặt lại mật khẩu; data=null; không tự mở khóa.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ApiResponse"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /test-cards:
+    get:
+      operationId: listTestCards
+      security: [{session: []}]
+      description: Tester chỉ thấy thẻ active được phân công cho mình. ADMIN xem toàn bộ để quản trị; purpose=TRANSACTION chỉ trả thẻ chưa phân công cho ADMIN. Tìm tên hoặc 4 số cuối.
+      parameters:
+        - {in: query, name: purpose, schema: {type: string, enum: [TRANSACTION]}}
+        - in: query
+          name: responsible
+          schema: {type: string}
+          description: Bỏ trống để lấy tất cả trong phạm vi quyền. ADMIN để lọc thẻ chưa phân công; UUID tester để lọc thẻ được giao cho tester đó. Kết hợp với active, keyword và phân trang.
+        - {in: query, name: active, schema: {type: boolean}}
+        - {in: query, name: keyword, schema: {type: string}}
+        - {in: query, name: page, schema: {type: integer, minimum: 0, default: 0}}
+        - {in: query, name: size, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: TEST_CARDS_FETCHED
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TestCardPageEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+    post:
+      operationId: createTestCard
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; PAN duy nhất kể cả inactive; không nhận PIN/MAC/chip.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TestCardCreate'}
+      responses:
+        '201':
+          description: TEST_CARD_CREATED; không trả dữ liệu thẻ rõ.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TestCardEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+  /test-cards/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/EntityId'}
+    get:
+      operationId: getTestCard
+      security: [{session: []}]
+      responses:
+        '200':
+          description: TEST_CARD_FETCHED; tester chỉ thấy thẻ active được giao cho mình.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TestCardEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+    patch:
+      operationId: updateTestCard
+      security: [{session: [], csrf: []}]
+      description: >-
+        Chỉ ADMIN; thay payload phải gửi đủ pan/expiryYymm/track2.
+        Thẻ có lịch sử hiện bị chặn sửa payload khi chưa xác minh policy reversal;
+        name/active vẫn sửa được. Reveal không mở quyền PATCH.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TestCardPatch'}
+      responses:
+        '200':
+          description: TEST_CARD_UPDATED
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TestCardEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+    delete:
+      operationId: deleteTestCard
+      security: [{session: [], csrf: []}]
+      responses:
+        '200':
+          description: TEST_CARD_DELETED; có phụ thuộc thì ngừng sử dụng, không xóa lịch sử.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DeletionEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+  /test-cards/{id}/reveal:
+    parameters:
+      - {$ref: '#/components/parameters/EntityId'}
+    post:
+      operationId: revealTestCard
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN chủ động mở form sửa; no-store; không lưu vào storage/URL/log.
+      responses:
+        '200':
+          description: TEST_CARD_DATA_REVEALED
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RevealedCardEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+  /test-cards/{id}/assignment:
+    parameters:
+      - {$ref: '#/components/parameters/EntityId'}
+    put:
+      operationId: assignTestCard
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; testerId phải là TESTER active; null để thu hồi. Cho phép phân công bất kể trạng thái giao dịch trước đó. Lịch sử giữ nguyên; quyền sử dụng thẻ được kiểm tra khi tiếp nhận giao dịch mới.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [testerId]
+              properties:
+                testerId: {type: string, format: uuid, nullable: true}
+      responses:
+        '200':
+          description: TEST_CARD_ASSIGNMENT_UPDATED
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TestCardEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+  /transactions:
+    post:
+      operationId: createTransaction
+      security: [{session: [], csrf: []}]
+      description: Tiếp nhận nguyên tử; không đồng nghĩa duyệt. Cùng người dùng/key/nội dung trả ID cũ trước kiểm tra readiness/danh mục mới; không gửi ISO lần nữa.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateTransaction"}
+      responses:
+        "202":
+          description: TRANSACTION_ACCEPTED
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TransactionReceiptEnvelope"}
+        "200":
+          description: TRANSACTION_ALREADY_ACCEPTED; trạng thái hiện tại của cùng giao dịch.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TransactionReceiptEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+    get:
+      operationId: listTransactions
+      security: [{session: []}]
+      description: ADMIN toàn hệ thống, TESTER chỉ của mình. Không chèn giao dịch mới bằng polling; UI chủ động refresh. Ngoài các filter dưới đây bị từ chối.
+      parameters:
+        - in: query
+          name: transactionType
+          schema: {type: string, enum: [RETAIL, CASH, BALANCE_INQUIRY, MINI_STATEMENT, REVERSAL]}
+        - in: query
+          name: terminalId
+          schema: {type: string, format: uuid}
+        - in: query
+          name: terminalType
+          schema: {type: string, enum: [POS, ATM]}
+          description: Lọc theo loại thiết bị trước khi phân trang. Web POS sử dụng POS.
+        - in: query
+          name: deliveryStatus
+          schema: {type: string, enum: [ACCEPTED, SENDING, WAITING_RESPONSE, FAILED_NOT_SENT, SENT_UNKNOWN, TIMED_OUT, RESPONSE_RECEIVED]}
+        - in: query
+          name: from
+          schema: {type: string, format: date-time}
+          description: Bao gồm mốc UTC theo acceptedAt.
+        - in: query
+          name: to
+          schema: {type: string, format: date-time}
+          description: Không bao gồm mốc UTC.
+        - in: query
+          name: keyword
+          schema: {type: string}
+          description: Khớp chính xác UUID đầy đủ hoặc STAN 6 số hoặc RRN 12 số.
+        - in: query
+          name: page
+          schema: {type: integer, minimum: 0, default: 0}
+        - in: query
+          name: size
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        "200":
+          description: TRANSACTIONS_FETCHED; thứ tự acceptedAt DESC và UUID DESC ổn định.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TransactionPageEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /transactions/{id}:
+    parameters:
+      - {$ref: "#/components/parameters/EntityId"}
+    get:
+      operationId: getTransaction
+      security: [{session: []}]
+      description: Một snapshot nhất quán gồm timeline, ISO và reviews; ngoài quyền đọc trả 404. Không có endpoint riêng cho timeline/ISO/eligibility.
+      responses:
+        "200":
+          description: TRANSACTION_FETCHED; không có token/fingerprint/hash/payload rõ.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TransactionViewEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /submissions/{key}:
+    get:
+      operationId: resolveSubmission
+      security: [{session: []}]
+      description: Chỉ key của người dùng hiện hành, kể cả ADMIN. 404 SUBMISSION_NOT_FOUND_YET không chứng minh chưa tiếp nhận; không tự đổi key hoặc auto retry. GET không mutation/khép key.
+      parameters:
+        - in: path
+          name: key
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: SUBMISSION_FETCHED
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SubmissionEnvelope"}
+        default: {$ref: "#/components/responses/ApiError"}
+  /system/napas-connection:
+    get:
+      operationId: getNapasConnection
+      security: [{session: []}]
+      description: Chỉ ADMIN; đọc snapshot trong bộ nhớ, không probe hoặc tự kết nối. CONNECTED chưa đồng nghĩa ready.
+      responses:
+        '200':
+          description: NAPAS_CONNECTION_STATUS_FETCHED
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NapasConnectionEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+  /system/napas-connection/connect:
+    post:
+      operationId: connectNapas
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; không body/query/endpoint; dùng cấu hình hiện tại và tự sign-on. Lặp khi CONNECTING/CONNECTED không mở socket mới.
+      responses:
+        '202':
+          description: NAPAS_CONNECT_REQUEST_ACCEPTED; chỉ tiếp nhận lệnh, chưa chứng minh ready.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NapasConnectionEnvelope'}
+        '200':
+          description: NAPAS_CONTROL_NO_CHANGE
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NapasConnectionEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+  /system/napas-connection/disconnect:
+    post:
+      operationId: disconnectNapas
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN; không body/query; chặn tiếp nhận mới, đóng socket, phân loại pending theo bằng chứng. Không tự gửi lại hoặc reversal.
+      responses:
+        '202':
+          description: NAPAS_DISCONNECT_REQUEST_ACCEPTED
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NapasConnectionEnvelope'}
+        '200':
+          description: NAPAS_CONTROL_NO_CHANGE
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NapasConnectionEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+  /transactions/{id}/cash-result:
+    post:
+      operationId: recordCashResult
+      security: [{session: [], csrf: []}]
+      description: Chỉ người tạo Cash, kể cả ADMIN không được thay TESTER. Chấp thuận đúng hạn, chưa review/reversal. Không gửi ISO hoặc tự reversal. Replay cùng key trả receipt đã lưu; key mới cùng outcome là no-op.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [cashOutcome]
+              properties:
+                cashOutcome: {type: string, enum: [FULL_DISPENSED, NOT_DISPENSED]}
+      responses:
+        '200':
+          description: CASH_RESULT_RECORDED hoặc CASH_RESULT_ALREADY_RECORDED; receipt bất biến khi replay.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CashResultEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+  /transactions/{id}/reversals:
+    post:
+      operationId: createManualReversal
+      security: [{session: [], csrf: []}]
+      description: TESTER của mình, ADMIN mọi giao dịch. Toàn phần từ snapshot gốc, tối đa một child. Production giữ 422 REVERSAL_POLICY_UNAVAILABLE khi chưa xác minh gate peer/settlement; không có cờ Web vượt gate. UNKNOWN hoặc review không tự mở reversal. 0430/00 chỉ ACK, không chứng minh hoàn tiền.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+        - {in: header, name: Idempotency-Key, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: {type: string, description: 'Bắt buộc 1–500 ký tự sau trim; không amount/card/terminal trong request.'}
+      responses:
+        '202':
+          description: REVERSAL_ACCEPTED sau commit; chưa có nghĩa đã gửi hoặc hoàn tiền.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReversalReceiptEnvelope'}
+        '200':
+          description: REVERSAL_ALREADY_ACCEPTED; cùng receipt đã lưu, không gửi lại ISO.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReversalReceiptEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+  /transactions/{id}/reviews:
+    post:
+      operationId: addTransactionReview
+      security: [{session: [], csrf: []}]
+      description: Chỉ ADMIN. NOTE_ADDED không đổi trạng thái; MARKED_REVIEWED chỉ REQUIRED sang REVIEWED. Không đổi tài chính/dispense hoặc auto reversal. Không idempotency key, mất response cần GET detail trước khi người dùng thao tác lại.
+      parameters:
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, note]
+              properties:
+                action: {type: string, enum: [NOTE_ADDED, MARKED_REVIEWED]}
+                note: {type: string, description: 'Bắt buộc 1–2000 ký tự sau trim.'}
+      responses:
+        '201':
+          description: TRANSACTION_REVIEW_CREATED; note/result/event commit nguyên tử, WS sau commit.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewEnvelope'}
+        default: {$ref: '#/components/responses/ApiError'}
+components:
+  parameters:
+    EntityId:
+      in: path
+      name: id
+      required: true
+      schema: {type: string, format: uuid}
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: ACQV2SESSION
+    csrf:
+      type: apiKey
+      in: header
+      name: X-CSRF-TOKEN
+  schemas:
+    CashResultEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/ApiResponse'}
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [transactionId, businessOutcome, cashOutcome, reversalAllowed]
+              properties:
+                transactionId: {type: string, format: uuid}
+                businessOutcome: {type: string, enum: [APPROVED]}
+                cashOutcome: {type: string, enum: [FULL_DISPENSED, NOT_DISPENSED]}
+                reversalAllowed: {type: boolean}
+    ReversalReceiptEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/ApiResponse'}
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [transactionId, originalTransactionId, transactionType, amountMinor, deliveryStatus, reversalOutcome]
+              properties:
+                transactionId: {type: string, format: uuid}
+                originalTransactionId: {type: string, format: uuid}
+                transactionType: {type: string, enum: [REVERSAL]}
+                amountMinor: {type: string, pattern: '^[1-9][0-9]*$'}
+                deliveryStatus: {type: string, enum: [ACCEPTED]}
+                reversalOutcome: {type: string, enum: [NOT_EVALUATED]}
+    ReviewEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/ApiResponse'}
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [reviewId, transactionId, action, note, reviewedBy, reviewStatus, createdAt]
+              properties:
+                reviewId: {type: string, format: uuid}
+                transactionId: {type: string, format: uuid}
+                action: {type: string, enum: [NOTE_ADDED, MARKED_REVIEWED]}
+                note: {type: string, minLength: 1, maxLength: 2000}
+                reviewedBy:
+                  type: object
+                  required: [id, displayName]
+                  properties:
+                    id: {type: string, format: uuid}
+                    displayName: {type: string}
+                reviewStatus: {type: string, enum: [NONE, REQUIRED, REVIEWED]}
+                createdAt: {type: string, format: date-time}
+    NapasConnectionView:
+      type: object
+      additionalProperties: false
+      required: [status, host, port, responseTimeoutMs, profile, connectedAt, disconnectedAt, lastError, checkedAt, signedOn, ready, blockedReason, runtimeId, connectionSequence]
+      properties:
+        status: {type: string, enum: [CONNECTING, CONNECTED, DISCONNECTED, CONFIGURATION_ERROR]}
+        host: {type: string}
+        port: {type: integer}
+        responseTimeoutMs: {type: integer}
+        profile: {type: string}
+        connectedAt: {type: string, format: date-time, nullable: true}
+        disconnectedAt: {type: string, format: date-time, nullable: true}
+        lastError: {type: string, nullable: true, description: Mã lỗi đã lọc, không raw exception hoặc secret.}
+        checkedAt: {type: string, format: date-time}
+        signedOn: {type: boolean}
+        ready: {type: boolean}
+        blockedReason: {type: string, nullable: true}
+        runtimeId: {type: string, format: uuid}
+        connectionSequence: {type: string, pattern: '^[0-9]+$', description: Sequence trong RAM theo runtime, không dùng events.id tài chính.}
+    NapasConnectionEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/ApiResponse'}
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/NapasConnectionView'}
+    CreateTransaction:
+      oneOf:
+        -
+          type: "object"
+          additionalProperties: false
+          required:
+            - "transactionType"
+            - "terminalId"
+            - "testCardId"
+            - "amountMinor"
+          properties:
+            transactionType:
+              type: "string"
+              enum:
+                - "RETAIL"
+                - "CASH"
+            terminalId:
+              type: "string"
+              format: "uuid"
+            testCardId:
+              type: "string"
+              format: "uuid"
+            amountMinor:
+              type: "string"
+              pattern: "^[1-9][0-9]{0,9}$"
+              description: "1..9999999999 VND theo profile."
+        -
+          type: "object"
+          additionalProperties: false
+          required:
+            - "transactionType"
+            - "terminalId"
+            - "testCardId"
+          properties:
+            transactionType:
+              type: "string"
+              enum:
+                - "BALANCE_INQUIRY"
+                - "MINI_STATEMENT"
+            terminalId:
+              type: "string"
+              format: "uuid"
+            testCardId:
+              type: "string"
+              format: "uuid"
+            amountMinor:
+              type: "string"
+              nullable: true
+              enum:
+                - null
+    UserSummary:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "username"
+        - "displayName"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        username:
+          type: "string"
+        displayName:
+          type: "string"
+    TransactionTerminal:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "name"
+        - "terminalType"
+        - "tid"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        terminalType:
+          type: "string"
+          enum:
+            - "POS"
+            - "ATM"
+        tid:
+          type: "string"
+    TestCardReference:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "name"
+        - "maskedPan"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+        maskedPan:
+          type: "string"
+    TransactionTerminalSnapshot:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "terminalId"
+        - "terminalType"
+        - "name"
+        - "tid"
+        - "merchant"
+        - "operatorName"
+        - "acceptorId"
+        - "mcc"
+        - "location"
+      properties:
+        terminalId:
+          type: "string"
+          format: "uuid"
+        terminalType:
+          type: "string"
+          enum:
+            - "POS"
+            - "ATM"
+        name:
+          type: "string"
+        tid:
+          type: "string"
+        merchant:
+          $ref: "#/components/schemas/MerchantSnapshot"
+          nullable: true
+        operatorName:
+          type: "string"
+          nullable: true
+        acceptorId:
+          type: "string"
+          nullable: true
+        mcc:
+          type: "string"
+        location:
+          type: "string"
+    TransactionSettings:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "profile"
+        - "acquirerId"
+        - "responseTimeoutMs"
+      properties:
+        profile:
+          type: "string"
+        acquirerId:
+          type: "string"
+        responseTimeoutMs:
+          type: "integer"
+          minimum: 1
+    TransactionSnapshot:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "requestedBy"
+        - "terminal"
+        - "card"
+        - "settings"
+      properties:
+        requestedBy:
+          $ref: "#/components/schemas/UserSummary"
+        terminal:
+          $ref: "#/components/schemas/TransactionTerminalSnapshot"
+        card:
+          $ref: "#/components/schemas/TestCardReference"
+        settings:
+          $ref: "#/components/schemas/TransactionSettings"
+    IsoContext:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "profile"
+        - "acquirerId"
+        - "stan"
+        - "rrn"
+        - "mti"
+        - "processingCode"
+        - "transmissionDateTime"
+        - "localTime"
+        - "localDate"
+        - "responseTimeoutMs"
+      properties:
+        profile:
+          type: "string"
+        acquirerId:
+          type: "string"
+        stan:
+          type: "string"
+          pattern: "^[0-9]{6}$"
+        rrn:
+          type: "string"
+          pattern: "^[0-9]{12}$"
+        mti:
+          type: "string"
+          enum:
+            - "0200"
+            - "0420"
+        processingCode:
+          type: "string"
+          pattern: "^[0-9]{6}$"
+        transmissionDateTime:
+          type: "string"
+        localTime:
+          type: "string"
+        localDate:
+          type: "string"
+        responseTimeoutMs:
+          type: "integer"
+    TransactionReceipt:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "transactionId"
+        - "transactionType"
+        - "amountMinor"
+        - "deliveryStatus"
+        - "businessOutcome"
+        - "cashOutcome"
+        - "reversalOutcome"
+        - "reviewStatus"
+        - "acceptedAt"
+      properties:
+        transactionId:
+          type: "string"
+          format: "uuid"
+        transactionType:
+          type: "string"
+          enum:
+            - "RETAIL"
+            - "CASH"
+            - "BALANCE_INQUIRY"
+            - "MINI_STATEMENT"
+            - "REVERSAL"
+        amountMinor:
+          type: "string"
+          nullable: true
+          pattern: "^[0-9]+$"
+          description: "VND nguyên; chỉ dùng chuỗi, không số JSON hoặc currency field."
+        deliveryStatus:
+          type: "string"
+          enum:
+            - "ACCEPTED"
+            - "SENDING"
+            - "WAITING_RESPONSE"
+            - "FAILED_NOT_SENT"
+            - "SENT_UNKNOWN"
+            - "TIMED_OUT"
+            - "RESPONSE_RECEIVED"
+        businessOutcome:
+          type: "string"
+          enum:
+            - "NOT_EVALUATED"
+            - "UNKNOWN"
+            - "APPROVED"
+            - "DECLINED"
+          nullable: true
+        cashOutcome:
+          type: "string"
+          enum:
+            - "NOT_ATTEMPTED"
+            - "FULL_DISPENSED"
+            - "NOT_DISPENSED"
+          nullable: true
+        reversalOutcome:
+          type: "string"
+          enum:
+            - "NOT_EVALUATED"
+            - "UNKNOWN"
+            - "ACKNOWLEDGED"
+            - "REJECTED"
+          nullable: true
+        reviewStatus:
+          type: "string"
+          enum:
+            - "NONE"
+            - "REQUIRED"
+            - "REVIEWED"
+        acceptedAt:
+          type: "string"
+          format: "date-time"
+    TransactionSummary:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "transactionId"
+        - "transactionType"
+        - "amountMinor"
+        - "deliveryStatus"
+        - "businessOutcome"
+        - "cashOutcome"
+        - "reversalOutcome"
+        - "reviewStatus"
+        - "acceptedAt"
+        - "requestedBy"
+        - "terminal"
+        - "maskedPan"
+        - "responseCode"
+      properties:
+        transactionId:
+          type: "string"
+          format: "uuid"
+        transactionType:
+          type: "string"
+          enum:
+            - "RETAIL"
+            - "CASH"
+            - "BALANCE_INQUIRY"
+            - "MINI_STATEMENT"
+            - "REVERSAL"
+        amountMinor:
+          type: "string"
+          nullable: true
+          pattern: "^[0-9]+$"
+          description: "VND nguyên; chỉ dùng chuỗi, không số JSON hoặc currency field."
+        deliveryStatus:
+          type: "string"
+          enum:
+            - "ACCEPTED"
+            - "SENDING"
+            - "WAITING_RESPONSE"
+            - "FAILED_NOT_SENT"
+            - "SENT_UNKNOWN"
+            - "TIMED_OUT"
+            - "RESPONSE_RECEIVED"
+        businessOutcome:
+          type: "string"
+          enum:
+            - "NOT_EVALUATED"
+            - "UNKNOWN"
+            - "APPROVED"
+            - "DECLINED"
+          nullable: true
+        cashOutcome:
+          type: "string"
+          enum:
+            - "NOT_ATTEMPTED"
+            - "FULL_DISPENSED"
+            - "NOT_DISPENSED"
+          nullable: true
+        reversalOutcome:
+          type: "string"
+          enum:
+            - "NOT_EVALUATED"
+            - "UNKNOWN"
+            - "ACKNOWLEDGED"
+            - "REJECTED"
+          nullable: true
+        reviewStatus:
+          type: "string"
+          enum:
+            - "NONE"
+            - "REQUIRED"
+            - "REVIEWED"
+        acceptedAt:
+          type: "string"
+          format: "date-time"
+        requestedBy:
+          $ref: "#/components/schemas/UserSummary"
+        terminal:
+          $ref: "#/components/schemas/TransactionTerminal"
+        maskedPan:
+          type: "string"
+        responseCode:
+          type: "string"
+          nullable: true
+    TransactionActions:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "confirmCashResult"
+        - "requestReversal"
+        - "addReviewNote"
+        - "markReviewed"
+      properties:
+        confirmCashResult:
+          type: "boolean"
+          description: "Chỉ creator Cash approved đúng hạn, chưa có kết quả/review blocking/reversal."
+        requestReversal:
+          type: "boolean"
+          description: "Hiện false tới Task10/G1; ACK không đồng nghĩa hoàn tiền."
+        addReviewNote:
+          type: "boolean"
+        markReviewed:
+          type: "boolean"
+    ReversalEligibility:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "allowed"
+        - "reasonCode"
+        - "message"
+      properties:
+        allowed:
+          type: "boolean"
+        reasonCode:
+          type: "string"
+          nullable: true
+        message:
+          type: "string"
+    TimelineEntry:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "eventId"
+        - "eventType"
+        - "occurredAt"
+        - "actor"
+        - "messageId"
+        - "details"
+      properties:
+        eventId:
+          type: "string"
+          pattern: "^[0-9]+$"
+        eventType:
+          type: "string"
+        occurredAt:
+          type: "string"
+          format: "date-time"
+        actor:
+          $ref: "#/components/schemas/UserSummary"
+          nullable: true
+        messageId:
+          type: "string"
+          format: "uuid"
+          nullable: true
+        details:
+          type: "object"
+          description: "Chỉ metadata allowlist, không payload/secret."
+    MessageEntry:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "messageId"
+        - "direction"
+        - "mti"
+        - "parseStatus"
+        - "parseError"
+        - "observedAt"
+        - "recordedAt"
+        - "fields"
+      properties:
+        messageId:
+          type: "string"
+          format: "uuid"
+        direction:
+          type: "string"
+          enum:
+            - "OUTBOUND"
+            - "INBOUND"
+        mti:
+          type: "string"
+          nullable: true
+        parseStatus:
+          type: "string"
+          enum:
+            - "VALID"
+            - "INVALID"
+            - "UNKNOWN"
+        parseError:
+          type: "string"
+          nullable: true
+        observedAt:
+          type: "string"
+          format: "date-time"
+        recordedAt:
+          type: "string"
+          format: "date-time"
+        fields:
+          type: "object"
+          additionalProperties:
+            type: "string"
+          description: "DE dạng khóa số; PAN chỉ 4 cuối, DE35 [REDACTED], không PIN/chip/MAC."
+    ReviewEntry:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "reviewId"
+        - "action"
+        - "note"
+        - "reviewedBy"
+        - "createdAt"
+      properties:
+        reviewId:
+          type: "string"
+          format: "uuid"
+        action:
+          type: "string"
+          enum:
+            - "NOTE_ADDED"
+            - "MARKED_REVIEWED"
+        note:
+          type: "string"
+        reviewedBy:
+          $ref: "#/components/schemas/UserSummary"
+        createdAt:
+          type: "string"
+          format: "date-time"
+    AttemptEntry:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "attemptId"
+        - "startedAt"
+        - "finishedAt"
+        - "result"
+        - "errorCode"
+        - "errorSummary"
+      properties:
+        attemptId:
+          type: "string"
+          format: "uuid"
+        startedAt:
+          type: "string"
+          format: "date-time"
+        finishedAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
+        result:
+          type: "string"
+          enum:
+            - "STARTED"
+            - "WRITE_COMPLETED"
+            - "FAILED_NOT_SENT"
+            - "SENT_UNKNOWN"
+        errorCode:
+          type: "string"
+          nullable: true
+        errorSummary:
+          type: "string"
+          nullable: true
+    StatementRow:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "date"
+        - "description"
+        - "direction"
+        - "amountMinor"
+        - "balanceMinor"
+        - "balanceStatus"
+      properties:
+        date:
+          type: "string"
+          format: "date"
+        description:
+          type: "string"
+        direction:
+          type: "string"
+          enum:
+            - "DEBIT"
+            - "CREDIT"
+        amountMinor:
+          type: "string"
+        balanceMinor:
+          type: "string"
+          nullable: true
+        balanceStatus:
+          type: "string"
+          enum:
+            - "VALID"
+            - "OVERFLOW"
+            - "INVALID"
+            - "NOT_AVAILABLE"
+    InquiryResult:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "status"
+        - "availableBalanceMinor"
+      properties:
+        status:
+          type: "string"
+          enum:
+            - "VALID"
+            - "NOT_AVAILABLE"
+            - "INVALID"
+            - "OVERFLOW"
+            - "EMPTY"
+            - "BLOCKED_EMPTY"
+        availableBalanceMinor:
+          type: "string"
+          nullable: true
+        rows:
+          type: "array"
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/StatementRow"
+    TransactionView:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "transactionId"
+        - "transactionType"
+        - "amountMinor"
+        - "deliveryStatus"
+        - "businessOutcome"
+        - "cashOutcome"
+        - "reversalOutcome"
+        - "reviewStatus"
+        - "acceptedAt"
+        - "requestedBy"
+        - "terminal"
+        - "maskedPan"
+        - "responseCode"
+        - "testCard"
+        - "originalTransactionId"
+        - "reversalTransactionId"
+        - "transactionSnapshot"
+        - "isoContext"
+        - "resultMessageId"
+        - "resultData"
+        - "sendStartedAt"
+        - "responseDeadlineAt"
+        - "timedOutAt"
+        - "responseReceivedAt"
+        - "allowedActions"
+        - "reversalEligibility"
+        - "lastEventId"
+        - "timeline"
+        - "messages"
+        - "reviews"
+        - "sendAttempts"
+      properties:
+        transactionId:
+          type: "string"
+          format: "uuid"
+        transactionType:
+          type: "string"
+          enum:
+            - "RETAIL"
+            - "CASH"
+            - "BALANCE_INQUIRY"
+            - "MINI_STATEMENT"
+            - "REVERSAL"
+        amountMinor:
+          type: "string"
+          nullable: true
+          pattern: "^[0-9]+$"
+          description: "VND nguyên; chỉ dùng chuỗi, không số JSON hoặc currency field."
+        deliveryStatus:
+          type: "string"
+          enum:
+            - "ACCEPTED"
+            - "SENDING"
+            - "WAITING_RESPONSE"
+            - "FAILED_NOT_SENT"
+            - "SENT_UNKNOWN"
+            - "TIMED_OUT"
+            - "RESPONSE_RECEIVED"
+        businessOutcome:
+          type: "string"
+          enum:
+            - "NOT_EVALUATED"
+            - "UNKNOWN"
+            - "APPROVED"
+            - "DECLINED"
+          nullable: true
+        cashOutcome:
+          type: "string"
+          enum:
+            - "NOT_ATTEMPTED"
+            - "FULL_DISPENSED"
+            - "NOT_DISPENSED"
+          nullable: true
+        reversalOutcome:
+          type: "string"
+          enum:
+            - "NOT_EVALUATED"
+            - "UNKNOWN"
+            - "ACKNOWLEDGED"
+            - "REJECTED"
+          nullable: true
+        reviewStatus:
+          type: "string"
+          enum:
+            - "NONE"
+            - "REQUIRED"
+            - "REVIEWED"
+        acceptedAt:
+          type: "string"
+          format: "date-time"
+        requestedBy:
+          $ref: "#/components/schemas/UserSummary"
+        terminal:
+          $ref: "#/components/schemas/TransactionTerminal"
+        maskedPan:
+          type: "string"
+        responseCode:
+          type: "string"
+          nullable: true
+        testCard:
+          $ref: "#/components/schemas/TestCardReference"
+        originalTransactionId:
+          type: "string"
+          format: "uuid"
+          nullable: true
+        reversalTransactionId:
+          type: "string"
+          format: "uuid"
+          nullable: true
+        transactionSnapshot:
+          $ref: "#/components/schemas/TransactionSnapshot"
+        isoContext:
+          $ref: "#/components/schemas/IsoContext"
+        resultMessageId:
+          type: "string"
+          format: "uuid"
+          nullable: true
+        resultData:
+          $ref: "#/components/schemas/InquiryResult"
+          nullable: true
+        sendStartedAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
+        responseDeadlineAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
+        timedOutAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
+        responseReceivedAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
+        allowedActions:
+          $ref: "#/components/schemas/TransactionActions"
+        reversalEligibility:
+          $ref: "#/components/schemas/ReversalEligibility"
+        lastEventId:
+          type: "string"
+          pattern: "^[0-9]+$"
+          description: "Số nguyên chuỗi, không chuyển qua số JavaScript."
+        timeline:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/TimelineEntry"
+        messages:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/MessageEntry"
+        reviews:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ReviewEntry"
+        sendAttempts:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AttemptEntry"
+    Submission:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "commandType"
+        - "transactionId"
+      properties:
+        commandType:
+          type: "string"
+          enum:
+            - "CREATE_TRANSACTION"
+            - "CREATE_REVERSAL"
+            - "RECORD_CASH_RESULT"
+        transactionId:
+          type: "string"
+          format: "uuid"
+    TransactionReceiptEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              $ref: "#/components/schemas/TransactionReceipt"
+    TransactionViewEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              $ref: "#/components/schemas/TransactionView"
+    SubmissionEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              $ref: "#/components/schemas/Submission"
+    TransactionPageEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              type: "object"
+              additionalProperties: false
+              required:
+                - "items"
+                - "page"
+                - "size"
+                - "totalElements"
+                - "totalPages"
+              properties:
+                items:
+                  type: "array"
+                  items:
+                    $ref: "#/components/schemas/TransactionSummary"
+                page:
+                  type: "integer"
+                size:
+                  type: "integer"
+                totalElements:
+                  type: "integer"
+                  format: "int64"
+                totalPages:
+                  type: "integer"
+    TestCard:
+      type: object
+      additionalProperties: false
+      required: [id, name, maskedPan, active, createdBy, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        maskedPan: {type: string, description: Chỉ còn 4 số cuối.}
+        active: {type: boolean}
+        createdBy: {type: string, format: uuid}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        assignedTesterId: {type: string, format: uuid, nullable: true}
+        assignedTesterUsername: {type: string, nullable: true}
+    TestCardCreate:
+      type: object
+      additionalProperties: false
+      required: [name, pan, expiryYymm, track2]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        pan: {type: string, pattern: '^([0-9]{16}|[0-9]{19})$'}
+        expiryYymm: {type: string, pattern: '^[0-9]{4}$', description: YYMM hợp lệ và chưa hết hạn theo UTC như baseline.}
+        track2: {type: string, maxLength: 37, description: PAN=YYMM và service/discretionary phải khớp.}
+    TestCardPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: Nếu thay dữ liệu nhạy cảm phải gửi đủ pan/expiryYymm/track2.
+      properties:
+        name: {type: string, minLength: 1, maxLength: 200}
+        pan: {type: string, pattern: '^([0-9]{16}|[0-9]{19})$'}
+        expiryYymm: {type: string, pattern: '^[0-9]{4}$'}
+        track2: {type: string, maxLength: 37}
+        active: {type: boolean}
+    RevealedCard:
+      type: object
+      additionalProperties: false
+      required: [id, pan, expiryYymm, track2]
+      properties:
+        id: {type: string, format: uuid}
+        pan: {type: string}
+        expiryYymm: {type: string}
+        track2: {type: string}
+    TestCardEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/ApiResponse'}
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/TestCard'}
+    RevealedCardEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/ApiResponse'}
+        - type: object
+          properties:
+            data: {$ref: '#/components/schemas/RevealedCard'}
+    TestCardPageEnvelope:
+      allOf:
+        - {$ref: '#/components/schemas/ApiResponse'}
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [items, page, size, totalElements, totalPages]
+              properties:
+                items:
+                  type: array
+                  items: {$ref: '#/components/schemas/TestCard'}
+                page: {type: integer}
+                size: {type: integer}
+                totalElements: {type: integer, format: int64}
+                totalPages: {type: integer}
+    Password:
+      type: "string"
+      format: "password"
+      minLength: 8
+      maxLength: 128
+      pattern: "^[!-~]{8,128}$"
+    Tester:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "username"
+        - "displayName"
+        - "role"
+        - "status"
+        - "createdBy"
+        - "createdAt"
+        - "updatedAt"
+        - "deletedAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        username:
+          type: "string"
+        displayName:
+          type: "string"
+        role:
+          type: "string"
+          enum:
+            - "TESTER"
+        status:
+          type: "string"
+          enum:
+            - "ACTIVE"
+            - "LOCKED"
+            - "DELETED"
+        createdBy:
+          type: "string"
+          format: "uuid"
+          nullable: true
+        createdAt:
+          type: "string"
+          format: "date-time"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+        deletedAt:
+          type: "string"
+          format: "date-time"
+          nullable: true
+    TesterCreate:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "username"
+        - "displayName"
+        - "password"
+      properties:
+        username:
+          type: "string"
+          pattern: "^[A-Za-z0-9._-]{3,50}$"
+        displayName:
+          type: "string"
+          minLength: 1
+          maxLength: 100
+        password:
+          $ref: "#/components/schemas/Password"
+    TesterPatch:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "displayName"
+      properties:
+        displayName:
+          type: "string"
+          minLength: 1
+          maxLength: 100
+    MerchantCreate:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "mid"
+        - "name"
+        - "mcc"
+        - "location"
+      properties:
+        mid:
+          type: "string"
+          pattern: "^[ -~]{1,15}$"
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        mcc:
+          type: "string"
+          pattern: "^[0-9]{4}$"
+        location:
+          type: "string"
+          pattern: "^[ -~]{1,40}$"
+    MerchantPatch:
+      type: "object"
+      additionalProperties: false
+      properties:
+        mid:
+          type: "string"
+          pattern: "^[ -~]{1,15}$"
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        mcc:
+          type: "string"
+          pattern: "^[0-9]{4}$"
+        location:
+          type: "string"
+          pattern: "^[ -~]{1,40}$"
+        active:
+          type: "boolean"
+      minProperties: 1
+    Merchant:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "mid"
+        - "name"
+        - "mcc"
+        - "location"
+        - "active"
+        - "createdAt"
+        - "updatedAt"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        mid:
+          type: "string"
+          pattern: "^[ -~]{1,15}$"
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        mcc:
+          type: "string"
+          pattern: "^[0-9]{4}$"
+        location:
+          type: "string"
+          pattern: "^[ -~]{1,40}$"
+        active:
+          type: "boolean"
+        createdAt:
+          type: "string"
+          format: "date-time"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+    MerchantSnapshot:
+      type: "object"
+      additionalProperties: false
+      required:
+        - "id"
+        - "mid"
+        - "name"
+        - "mcc"
+        - "active"
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        mid:
+          type: "string"
+        name:
+          type: "string"
+        mcc:
+          type: "string"
+        active:
+          type: "boolean"
+    TerminalCreate:
+      oneOf:
+        -
+          type: "object"
+          additionalProperties: false
+          required:
+            - "terminalType"
+            - "name"
+            - "tid"
+            - "location"
+            - "merchantId"
+          properties:
+            terminalType:
+              type: "string"
+              enum:
+                - "POS"
+            name:
+              type: "string"
+              minLength: 1
+              maxLength: 200
+            tid:
+              type: "string"
+              pattern: "^[ -~]{8}$"
+            location:
+              type: "string"
+              pattern: "^[ -~]{1,40}$"
+            merchantId:
+              type: "string"
+              format: "uuid"
+        -
+          type: "object"
+          additionalProperties: false
+          required:
+            - "terminalType"
+            - "name"
+            - "tid"
+            - "location"
+            - "operatorName"
+            - "acceptorId"
+            - "mcc"
+          properties:
+            terminalType:
+              type: "string"
+              enum:
+                - "ATM"
+            name:
+              type: "string"
+              minLength: 1
+              maxLength: 200
+            tid:
+              type: "string"
+              pattern: "^[ -~]{8}$"
+            location:
+              type: "string"
+              pattern: "^[ -~]{1,40}$"
+            operatorName:
+              type: "string"
+              minLength: 1
+              maxLength: 200
+            acceptorId:
+              type: "string"
+              pattern: "^[ -~]{15}$"
+            mcc:
+              type: "string"
+              pattern: "^[0-9]{4}$"
+    TerminalPatch:
+      type: "object"
+      additionalProperties: false
+      properties:
+        terminalType:
+          type: "string"
+          enum:
+            - "POS"
+            - "ATM"
+          description: "Không được đổi giá trị hiện tại."
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        tid:
+          type: "string"
+          pattern: "^[ -~]{8}$"
+        location:
+          type: "string"
+          pattern: "^[ -~]{1,40}$"
+        merchantId:
+          type: "string"
+          format: "uuid"
+        operatorName:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        acceptorId:
+          type: "string"
+          pattern: "^[ -~]{15}$"
+        mcc:
+          type: "string"
+          pattern: "^[0-9]{4}$"
+        active:
+          type: "boolean"
+      minProperties: 1
+    Terminal:
+      type: "object"
+      additionalProperties: false
+      properties:
+        id:
+          type: "string"
+          format: "uuid"
+        name:
+          type: "string"
+          minLength: 1
+          maxLength: 200
+        tid:
+          type: "string"
+          pattern: "^[ -~]{8}$"
+        location:
+          type: "string"
+          pattern: "^[ -~]{1,40}$"
+        terminalType:
+          type: "string"
+          enum:
+            - "POS"
+            - "ATM"
+        merchant:
+          allOf:
+            -
+              $ref: "#/components/schemas/MerchantSnapshot"
+          nullable: true
+        operatorName:
+          type: "string"
+          nullable: true
+        acceptorId:
+          type: "string"
+          nullable: true
+        mcc:
+          type: "string"
+        active:
+          type: "boolean"
+        availableForNewTransactions:
+          type: "boolean"
+        supportedTransactionTypes:
+          type: "array"
+          items:
+            type: "string"
+            enum:
+              - "RETAIL"
+              - "CASH"
+              - "BALANCE_INQUIRY"
+              - "MINI_STATEMENT"
+        createdAt:
+          type: "string"
+          format: "date-time"
+        updatedAt:
+          type: "string"
+          format: "date-time"
+    TesterEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              $ref: "#/components/schemas/Tester"
+    TesterPageEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              type: "object"
+              additionalProperties: false
+              required:
+                - "items"
+                - "page"
+                - "size"
+                - "totalElements"
+                - "totalPages"
+              properties:
+                items:
+                  type: "array"
+                  items:
+                    $ref: "#/components/schemas/Tester"
+                page:
+                  type: "integer"
+                size:
+                  type: "integer"
+                totalElements:
+                  type: "integer"
+                  format: "int64"
+                totalPages:
+                  type: "integer"
+    MerchantEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              $ref: "#/components/schemas/Merchant"
+    MerchantPageEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              type: "object"
+              additionalProperties: false
+              required:
+                - "items"
+                - "page"
+                - "size"
+                - "totalElements"
+                - "totalPages"
+              properties:
+                items:
+                  type: "array"
+                  items:
+                    $ref: "#/components/schemas/Merchant"
+                page:
+                  type: "integer"
+                size:
+                  type: "integer"
+                totalElements:
+                  type: "integer"
+                  format: "int64"
+                totalPages:
+                  type: "integer"
+    TerminalEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              $ref: "#/components/schemas/Terminal"
+    TerminalPageEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              type: "object"
+              additionalProperties: false
+              required:
+                - "items"
+                - "page"
+                - "size"
+                - "totalElements"
+                - "totalPages"
+              properties:
+                items:
+                  type: "array"
+                  items:
+                    $ref: "#/components/schemas/Terminal"
+                page:
+                  type: "integer"
+                size:
+                  type: "integer"
+                totalElements:
+                  type: "integer"
+                  format: "int64"
+                totalPages:
+                  type: "integer"
+    DeletionEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              type: "object"
+              additionalProperties: false
+              required:
+                - "id"
+                - "deletionMode"
+              properties:
+                id:
+                  type: "string"
+                  format: "uuid"
+                deletionMode:
+                  type: "string"
+                  enum:
+                    - "HARD"
+                    - "SOFT"
+                    - "DEACTIVATED"
+    UserStateEnvelope:
+      allOf:
+        -
+          $ref: "#/components/schemas/ApiResponse"
+        -
+          type: "object"
+          properties:
+            data:
+              type: "object"
+              additionalProperties: false
+              required:
+                - "id"
+                - "status"
+              properties:
+                id:
+                  type: "string"
+                  format: "uuid"
+                status:
+                  type: "string"
+                  enum:
+                    - "ACTIVE"
+                    - "LOCKED"
+    CurrentUser:
+      type: object
+      additionalProperties: false
+      required: [id, username, displayName, role]
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        displayName: {type: string}
+        role: {type: string, enum: [ADMIN, TESTER]}
+    ApiResponse:
+      type: object
+      required: [code, message, data, requestId]
+      properties:
+        code:
+          type: string
+          description: Mã trong backend/src/main/resources/api-responses.yml; không phải ISO DE39.
+        reasonCode:
+          type: string
+        message:
+          type: string
+          description: Theo Accept-Language vi/en, mặc định vi.
+        data:
+          nullable: true
+          description: DTO tùy operation; null khi lỗi.
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
+        details:
+          type: object
+          additionalProperties: false
+          properties:
+            reversalTransactionId: {type: string, format: uuid}
+        requestId:
+          type: string
+          format: uuid
+  responses:
+    ApiError:
+      description: Lỗi theo api-responses.yml; status 400/401/403/404/409/422/500/503 tương ứng điều kiện, không phản chiếu dữ liệu nhạy cảm.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ApiResponse"}
+    Unauthenticated:
+      description: AUTHENTICATION_REQUIRED; phiên thiếu, hết hạn hoặc bị thu hồi.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiResponse'}
+    Forbidden:
+      description: ACCESS_DENIED hoặc CSRF_INVALID.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiResponse'}
+    InvalidRequest:
+      description: Input không hợp lệ; không phản chiếu giá trị nhạy cảm.
+      headers:
+        Cache-Control:
+          schema: {type: string, enum: [no-store]}
+        Vary:
+          schema: {type: string, example: Accept-Language}
+        X-Request-ID:
+          schema: {type: string, format: uuid}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiResponse'}
+          example:
+            code: INVALID_REQUEST
+            message: Dữ liệu không hợp lệ
+            data: null
+            requestId: 00000000-0000-4000-8000-000000000001

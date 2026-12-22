@@ -1,0 +1,72 @@
+spring:
+  application:
+    name: acq-server-v2
+  datasource:
+    url: ${V2_DB_URL}
+    username: ${V2_DB_USER}
+    password: ${V2_DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    locations: classpath:db/v2-migration
+    clean-disabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+server:
+  port: ${V2_PORT:8082}
+  error:
+    include-message: never
+  servlet:
+    session:
+      timeout: 30d
+      persistent: false
+      cookie:
+        name: ACQV2SESSION
+        http-only: true
+        secure: ${V2_COOKIE_SECURE:false}
+        same-site: lax
+        max-age: 30d
+acq:
+  demo:
+    enabled: ${V2_DEMO_ENABLED:false}
+    admin-username: ${V2_ADMIN_USERNAME:Admin}
+    admin-password: ${V2_ADMIN_PASSWORD:}
+    tester-username: ${V2_TESTER_USERNAME:Tester}
+    tester-password: ${V2_TESTER_PASSWORD:}
+    catalog-file: ${V2_DEMO_CATALOG_FILE:}
+  worker:
+    enabled: ${V2_WORKER_ENABLED:true}
+  ws:
+    allowed-origins: ${V2_WS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:8082,http://127.0.0.1:8082}
+  iso:
+    profile: NAPAS_SIMULATOR_V1
+    acquirer-id: ${V2_ISO_ACQUIRER_ID:}
+  database-name: ${V2_DB_NAME:acq_simulator_v2}
+  card-key: ${V2_CARD_KEY:}
+  napas:
+    host: ${V2_NAPAS_HOST:}
+    port: ${V2_NAPAS_PORT:19000}
+    auto-connect-on-startup: ${V2_NAPAS_AUTO_CONNECT:false}
+    connect-timeout-ms: 5000
+    write-timeout-ms: 3000
+    read-timeout-ms: 5000
+    response-timeout-ms: 5000
+    echo-interval-ms: 30000
+    idle-read-timeout-ms: 60000
+    max-frame-bytes: 9995
+  management:
+    enabled: ${V2_MANAGEMENT_ENABLED:false}
+    bind-address: ${V2_MANAGEMENT_BIND:127.0.0.1}
+    port: ${V2_MANAGEMENT_PORT:18082}
+    secret: ${V2_MANAGEMENT_SECRET:}
+    allow-container-bind: ${V2_MANAGEMENT_ALLOW_CONTAINER_BIND:false}
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: OFF
+    org.hibernate.orm.jdbc.bind: OFF

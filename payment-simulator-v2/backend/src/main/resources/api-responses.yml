@@ -1,0 +1,495 @@
+# Danh mục HTTP; mã ISO 8583 thuộc danh mục riêng.
+responses:
+  ADMIN_PASSWORD_CHANGED:
+    status: 200
+    message:
+      vi: "Đã đổi mật khẩu. Vui lòng đăng nhập lại."
+      en: "Password changed. Please sign in again."
+  ADMIN_PASSWORD_RECOVERED:
+    status: 200
+    message:
+      vi: "Đã khôi phục mật khẩu ADMIN. Vui lòng đăng nhập lại."
+      en: "ADMIN password recovered. Please sign in again."
+  CURRENT_PASSWORD_INCORRECT:
+    status: 422
+    message:
+      vi: "Mật khẩu hiện tại không đúng."
+      en: "Current password is incorrect."
+  ADMIN_RECOVERY_UNAVAILABLE:
+    status: 409
+    message:
+      vi: "Không tìm thấy tài khoản ADMIN khôi phục."
+      en: "Recovery ADMIN account is unavailable."
+  TESTERS_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải danh sách tài khoản tester"
+      en: "tester list fetched"
+  TESTER_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải tài khoản tester"
+      en: "Fetched tester"
+  TESTER_CREATED:
+    status: 201
+    message:
+      vi: "Đã tạo tài khoản tester"
+      en: "Created tester"
+  TESTER_UPDATED:
+    status: 200
+    message:
+      vi: "Đã cập nhật tài khoản tester"
+      en: "Updated tester"
+  TESTER_DELETED:
+    status: 200
+    message:
+      vi: "Đã xóa hoặc ngừng sử dụng tài khoản tester"
+      en: "Deleted or deactivated tester"
+  MERCHANTS_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải danh sách đơn vị chấp nhận thẻ"
+      en: "merchant list fetched"
+  MERCHANT_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải đơn vị chấp nhận thẻ"
+      en: "Fetched merchant"
+  MERCHANT_CREATED:
+    status: 201
+    message:
+      vi: "Đã tạo đơn vị chấp nhận thẻ"
+      en: "Created merchant"
+  MERCHANT_UPDATED:
+    status: 200
+    message:
+      vi: "Đã cập nhật đơn vị chấp nhận thẻ"
+      en: "Updated merchant"
+  MERCHANT_DELETED:
+    status: 200
+    message:
+      vi: "Đã xóa hoặc ngừng sử dụng đơn vị chấp nhận thẻ"
+      en: "Deleted or deactivated merchant"
+  TERMINALS_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải danh sách thiết bị"
+      en: "terminal list fetched"
+  TERMINAL_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải thiết bị"
+      en: "Fetched terminal"
+  TERMINAL_CREATED:
+    status: 201
+    message:
+      vi: "Đã tạo thiết bị"
+      en: "Created terminal"
+  TERMINAL_UPDATED:
+    status: 200
+    message:
+      vi: "Đã cập nhật thiết bị"
+      en: "Updated terminal"
+  TERMINAL_DELETED:
+    status: 200
+    message:
+      vi: "Đã xóa hoặc ngừng sử dụng thiết bị"
+      en: "Deleted or deactivated terminal"
+  TEST_CARDS_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải danh sách thẻ thử"
+      en: "test card list fetched"
+  TEST_CARD_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải thẻ thử"
+      en: "Fetched test card"
+  TEST_CARD_CREATED:
+    status: 201
+    message:
+      vi: "Đã tạo thẻ thử"
+      en: "Created test card"
+  TEST_CARD_UPDATED:
+    status: 200
+    message:
+      vi: "Đã cập nhật thẻ thử"
+      en: "Updated test card"
+  TEST_CARD_DELETED:
+    status: 200
+    message:
+      vi: "Đã xóa hoặc ngừng sử dụng thẻ thử"
+      en: "Deleted or deactivated test card"
+  CSRF_TOKEN_ISSUED:
+    status: 200
+    message:
+      vi: "Đã cấp mã CSRF"
+      en: "CSRF token issued"
+  LOGIN_SUCCESS:
+    status: 200
+    message:
+      vi: "Đăng nhập thành công"
+      en: "Login successful"
+  CURRENT_USER_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải thông tin người dùng"
+      en: "Current user fetched"
+  LOGOUT_SUCCESS:
+    status: 200
+    message:
+      vi: "Đã đăng xuất"
+      en: "Logged out"
+  TESTER_PASSWORD_RESET:
+    status: 200
+    message:
+      vi: "Đã đặt lại mật khẩu"
+      en: "Tester password reset"
+  TESTER_LOCKED:
+    status: 200
+    message:
+      vi: "Đã khóa tài khoản"
+      en: "Tester locked"
+  TESTER_UNLOCKED:
+    status: 200
+    message:
+      vi: "Đã mở khóa tài khoản"
+      en: "Tester unlocked"
+  TEST_CARD_DATA_REVEALED:
+    status: 200
+    message:
+      vi: "Đã tải dữ liệu thẻ để chỉnh sửa"
+      en: "Test card data revealed for editing"
+  TRANSACTION_ACCEPTED:
+    status: 202
+    message:
+      vi: "Đã tiếp nhận giao dịch"
+      en: "Transaction accepted"
+  TRANSACTION_ALREADY_ACCEPTED:
+    status: 200
+    message:
+      vi: "Giao dịch đã được tiếp nhận trước đó"
+      en: "Transaction already accepted"
+  TRANSACTIONS_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải danh sách giao dịch"
+      en: "Transactions fetched"
+  TRANSACTION_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải chi tiết giao dịch"
+      en: "Transaction fetched"
+  SUBMISSION_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tìm thấy yêu cầu được tiếp nhận"
+      en: "Submission fetched"
+  CASH_RESULT_RECORDED:
+    status: 200
+    message:
+      vi: "Đã ghi nhận kết quả trả tiền"
+      en: "Cash result recorded"
+  CASH_RESULT_ALREADY_RECORDED:
+    status: 200
+    message:
+      vi: "Kết quả trả tiền đã được ghi nhận"
+      en: "Cash result already recorded"
+  REVERSAL_ACCEPTED:
+    status: 202
+    message:
+      vi: "Đã tiếp nhận yêu cầu reversal"
+      en: "Reversal accepted"
+  REVERSAL_ALREADY_ACCEPTED:
+    status: 200
+    message:
+      vi: "Yêu cầu reversal đã được tiếp nhận"
+      en: "Reversal already accepted"
+  TRANSACTION_REVIEW_CREATED:
+    status: 201
+    message:
+      vi: "Đã ghi nhận nội dung kiểm tra"
+      en: "Transaction review created"
+  NAPAS_CONNECTION_STATUS_FETCHED:
+    status: 200
+    message:
+      vi: "Đã tải trạng thái kết nối NAPAS"
+      en: "NAPAS connection status fetched"
+  NAPAS_CONNECT_REQUEST_ACCEPTED:
+    status: 202
+    message:
+      vi: "Đã tiếp nhận lệnh kết nối NAPAS"
+      en: "NAPAS connect request accepted"
+  NAPAS_DISCONNECT_REQUEST_ACCEPTED:
+    status: 202
+    message:
+      vi: "Đã tiếp nhận lệnh ngắt kết nối NAPAS"
+      en: "NAPAS disconnect request accepted"
+  NAPAS_CONTROL_NO_CHANGE:
+    status: 200
+    message:
+      vi: "Không cần thay đổi kết nối NAPAS"
+      en: "NAPAS connection needs no change"
+  INVALID_REQUEST:
+    status: 400
+    message:
+      vi: "Dữ liệu không hợp lệ"
+      en: "Invalid request"
+  AUTHENTICATION_REQUIRED:
+    status: 401
+    message:
+      vi: "Vui lòng đăng nhập"
+      en: "Authentication required"
+  LOGIN_FAILED:
+    status: 401
+    message:
+      vi: "Đăng nhập thất bại"
+      en: "Login failed"
+    reasons:
+      INVALID_CREDENTIALS:
+        vi: "Tên đăng nhập hoặc mật khẩu không đúng"
+        en: "Username or password is incorrect"
+      ACCOUNT_LOCKED:
+        vi: "Tài khoản đã bị khóa. Vui lòng liên hệ admin"
+        en: "Account is locked. Please contact admin"
+      ACCOUNT_DELETED:
+        vi: "Tài khoản đã bị xóa. Vui lòng liên hệ admin"
+        en: "Account has been deleted. Please contact admin"
+  ACCESS_DENIED:
+    status: 403
+    message:
+      vi: "Bạn không có quyền thực hiện thao tác này"
+      en: "Access denied"
+  CSRF_INVALID:
+    status: 403
+    message:
+      vi: "Mã CSRF không hợp lệ hoặc đã hết hạn"
+      en: "CSRF token is invalid or expired"
+  CASH_RESULT_OWNER_REQUIRED:
+    status: 403
+    message:
+      vi: "Chỉ người tạo giao dịch được xác nhận trả tiền"
+      en: "Only the transaction creator can confirm cash dispensing"
+  RESOURCE_NOT_FOUND:
+    status: 404
+    message:
+      vi: "Không tìm thấy tài nguyên"
+      en: "Resource not found"
+  TESTER_NOT_FOUND:
+    status: 404
+    message:
+      vi: "Không tìm thấy tài khoản tester"
+      en: "Tester not found"
+  MERCHANT_NOT_FOUND:
+    status: 404
+    message:
+      vi: "Không tìm thấy đơn vị chấp nhận thẻ"
+      en: "Merchant not found"
+  TERMINAL_NOT_FOUND:
+    status: 404
+    message:
+      vi: "Không tìm thấy thiết bị"
+      en: "Terminal not found"
+  TEST_CARD_NOT_FOUND:
+    status: 404
+    message:
+      vi: "Không tìm thấy thẻ thử"
+      en: "Test card not found"
+  TRANSACTION_NOT_FOUND:
+    status: 404
+    message:
+      vi: "Không tìm thấy giao dịch"
+      en: "Transaction not found"
+  SUBMISSION_NOT_FOUND_YET:
+    status: 404
+    message:
+      vi: "Chưa tìm thấy yêu cầu được tiếp nhận"
+      en: "Submission not found yet"
+  METHOD_NOT_ALLOWED:
+    status: 405
+    message:
+      vi: "Phương thức không được hỗ trợ"
+      en: "Method not allowed"
+  UNSUPPORTED_MEDIA_TYPE:
+    status: 415
+    message:
+      vi: "Định dạng dữ liệu không được hỗ trợ"
+      en: "Unsupported media type"
+  USERNAME_ALREADY_EXISTS:
+    status: 409
+    message:
+      vi: "Tên đăng nhập đã tồn tại"
+      en: "Username already exists"
+  TESTER_MUST_BE_LOCKED:
+    status: 409
+    message:
+      vi: "Phải khóa tài khoản trước khi xóa"
+      en: "Tester must be locked before deletion"
+  TESTER_ALREADY_DELETED:
+    status: 409
+    message:
+      vi: "Tài khoản tester đã bị xóa"
+      en: "Tester already deleted"
+  MID_ALREADY_EXISTS:
+    status: 409
+    message:
+      vi: "MID đã tồn tại"
+      en: "MID already exists"
+  TID_ALREADY_EXISTS:
+    status: 409
+    message:
+      vi: "TID đã tồn tại"
+      en: "TID already exists"
+  TERMINAL_TYPE_IMMUTABLE:
+    status: 409
+    message:
+      vi: "Không được đổi loại thiết bị"
+      en: "Terminal type cannot be changed"
+  TEST_CARD_ALREADY_EXISTS:
+    status: 409
+    message:
+      vi: "PAN đã tồn tại trong bộ thẻ thử"
+      en: "PAN already exists in the test card set"
+  TEST_CARD_DATA_IN_USE:
+    status: 409
+    message:
+      vi: "Dữ liệu thẻ còn được giao dịch sử dụng"
+      en: "Test card data is still in use"
+  IDEMPOTENCY_CONFLICT:
+    status: 409
+    message:
+      vi: "Khóa yêu cầu đã được dùng với nội dung khác"
+      en: "Idempotency key was used with different content"
+  CASH_RESULT_CONFLICT:
+    status: 409
+    message:
+      vi: "Kết quả trả tiền đã được ghi nhận khác với yêu cầu"
+      en: "A different cash result has already been recorded"
+  CASH_RESULT_NOT_ALLOWED:
+    status: 409
+    message:
+      vi: "Giao dịch không cho phép xác nhận trả tiền"
+      en: "Cash result cannot be recorded for this transaction"
+  REVERSAL_ALREADY_EXISTS:
+    status: 409
+    message:
+      vi: "Giao dịch đã có yêu cầu reversal"
+      en: "A reversal already exists"
+  REVERSAL_NOT_ALLOWED:
+    status: 409
+    message:
+      vi: "Giao dịch không đủ điều kiện reversal"
+      en: "Reversal is not allowed"
+    reasons:
+      UNSUPPORTED_TYPE:
+        vi: "Không hỗ trợ reversal cho nghiệp vụ này"
+        en: "Reversal is not supported for this transaction type"
+      NOT_SENT:
+        vi: "Giao dịch chắc chắn chưa gửi nên không thể reversal"
+        en: "A transaction known not to have been sent cannot be reversed"
+      REVIEW_BLOCKED:
+        vi: "Giao dịch có bằng chứng cần kiểm tra, chưa cho phép reversal"
+        en: "Transaction review evidence prevents reversal"
+      NOT_TIMELY_APPROVED:
+        vi: "Chưa có chấp thuận đúng hạn được phép reversal"
+        en: "A timely approval eligible for reversal is required"
+      CASH_NOT_UNDISPENSED:
+        vi: "Chỉ reversal Cash khi đã xác nhận không trả được tiền"
+        en: "Cash reversal requires confirmation that no cash was dispensed"
+      ORIGINAL_CHANGED:
+        vi: "Tham chiếu giao dịch gốc không còn phù hợp"
+        en: "Original transaction references are inconsistent"
+  REVERSAL_ELIGIBLE:
+    status: 200
+    message:
+      vi: "Giao dịch đủ điều kiện reversal"
+      en: "Transaction is eligible for reversal"
+  TRANSACTION_REVIEW_NOT_REQUIRED:
+    status: 409
+    message:
+      vi: "Giao dịch không còn yêu cầu kiểm tra"
+      en: "Transaction review is not required"
+  NAPAS_CONTROL_BUSY:
+    status: 409
+    message:
+      vi: "Kết nối NAPAS đang chuyển trạng thái"
+      en: "NAPAS connection transition is in progress"
+  MERCHANT_UNAVAILABLE:
+    status: 422
+    message:
+      vi: "Đơn vị chấp nhận thẻ không khả dụng"
+      en: "Merchant is unavailable"
+  TEST_CARD_DATA_MISMATCH:
+    status: 422
+    message:
+      vi: "Thông tin thẻ không khớp"
+      en: "Test card data does not match"
+  TEST_CARD_PROFILE_UNSUPPORTED:
+    status: 422
+    message:
+      vi: "Dữ liệu thẻ không phù hợp profile"
+      en: "Test card profile is unsupported"
+  TERMINAL_UNAVAILABLE:
+    status: 422
+    message:
+      vi: "Thiết bị không khả dụng"
+      en: "Terminal is unavailable"
+  TRANSACTION_TYPE_NOT_SUPPORTED:
+    status: 422
+    message:
+      vi: "Thiết bị không hỗ trợ nghiệp vụ"
+      en: "Transaction type is not supported"
+  TEST_CARD_UNAVAILABLE:
+    status: 422
+    message:
+      vi: "Thẻ thử không khả dụng"
+      en: "Test card is unavailable"
+  AMOUNT_OUT_OF_RANGE:
+    status: 422
+    message:
+      vi: "Số tiền nằm ngoài phạm vi cho phép"
+      en: "Amount is out of range"
+  NOT_CASH_TRANSACTION:
+    status: 422
+    message:
+      vi: "Giao dịch không phải rút tiền"
+      en: "Transaction is not a cash withdrawal"
+  REVERSAL_POLICY_UNAVAILABLE:
+    status: 422
+    message:
+      vi: "Chưa xác minh được chính sách reversal"
+      en: "Reversal policy is unavailable"
+  NAPAS_CONFIGURATION_INVALID:
+    status: 422
+    message:
+      vi: "Cấu hình kết nối NAPAS không hợp lệ"
+      en: "NAPAS configuration is invalid"
+  INTERNAL_ERROR:
+    status: 500
+    message:
+      vi: "Hệ thống chưa xử lý được yêu cầu"
+      en: "An internal error occurred"
+  ACQ_NOT_READY:
+    status: 503
+    message:
+      vi: "ACQ chưa sẵn sàng tiếp nhận giao dịch mới"
+      en: "ACQ is not ready for new transactions"
+  TEST_CARD_ASSIGNMENT_UPDATED:
+    status: 200
+    message:
+      vi: "Đã cập nhật phân công thẻ thử"
+      en: "Test card assignment updated"
+  TEST_CARD_NOT_ASSIGNED:
+    status: 403
+    message:
+      vi: "Bạn không có quyền sử dụng thẻ thử này"
+      en: "You are not allowed to use this test card"
+  ASSIGNED_TESTER_UNAVAILABLE:
+    status: 422
+    message:
+      vi: "Chỉ phân công thẻ cho tài khoản tester đang hoạt động"
+      en: "Cards can only be assigned to an active tester"
+fields:
+  invalid:
+    vi: "Giá trị không hợp lệ"
+    en: "Invalid value"

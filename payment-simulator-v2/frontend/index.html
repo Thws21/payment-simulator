@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Web POS — ACQ Server" />
+    <meta name="theme-color" content="#f5f7fb" />
+    <title>Web POS</title>
+    <script>
+      try {
+        const saved = JSON.parse(localStorage.getItem('acq-ui-preferences') || '{}');
+        document.documentElement.dataset.theme = ['light', 'dark'].includes(saved.theme) ? saved.theme : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.lang = (saved.language || saved.locale) === 'en' ? 'en' : 'vi';
+      } catch { /* Preferences are optional; authentication never uses storage. */ }
+    </script>
+  </head>
+  <body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body>
+</html>

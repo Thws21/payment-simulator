@@ -1,0 +1,274 @@
+// Nguồn: backend/src/main/resources/db/v2-migration/V1__acq_v2_schema.sql
+// Chỉ DB v2; không gộp schema legacy. Không dùng file này để tái tạo DDL production.
+// Index GIN, partial UNIQUE, COLLATE và trigger được giữ bằng ghi chú/SQL; DESC dùng [desc].
+Project acq_simulator_v2 {
+  database_type: 'PostgreSQL'
+  Note: '13 bảng nghiệp vụ theo migration v2. Flyway metadata không có DDL do dự án sở hữu nên không suy đoán cấu trúc.'
+}
+
+Table users {
+  id uuid [pk, not null, default: `gen_random_uuid()`, note: 'Định danh bản ghi']
+  username varchar(50) [not null, unique, check: `username ~ '^[A-Za-z0-9._-]{3,50}$'`, note: 'Tên đăng nhập; PostgreSQL COLLATE "C"']
+  display_name varchar(100) [not null, check: `length(trim(display_name)) > 0`, note: 'Tên hiển thị']
+  password_hash text [not null, note: 'Mật khẩu đã băm']
+  role varchar(10) [not null, check: `role IN ('ADMIN','TESTER')`, note: 'Vai trò ADMIN hoặc TESTER']
+  status varchar(10) [not null, default: 'ACTIVE', check: `status IN ('ACTIVE','LOCKED','DELETED')`, note: 'Trạng thái tài khoản']
+  auth_version bigint [not null, default: 1, check: `auth_version > 0`, note: 'Phiên bản xác thực để kiểm tra hiệu lực phiên']
+  created_by uuid [note: 'Người tạo']
+  created_at timestamptz [not null, default: `now()`, note: 'Thời điểm tạo']
+  updated_at timestamptz [not null, default: `now()`, note: 'Thời điểm cập nhật']
+  deleted_at timestamptz [note: 'Thời điểm xóa mềm']
+  checks {
+    `(status = 'DELETED') = (deleted_at IS NOT NULL)`
+  }
+  Note: 'Tài khoản, phân quyền và hiệu lực xác thực'
+}
+
+Table merchants {
+  id uuid [pk, not null, default: `gen_random_uuid()`, note: 'Định danh bản ghi']
+  mid varchar(15) [not null, unique, check: `mid ~ '^[ -~]{15}$'`, note: 'Mã merchant, đúng 15 ký tự ASCII in được']
+  name varchar(200) [not null, check: `length(trim(name)) > 0`, note: 'Tên hiển thị của đối tượng']
+  mcc varchar(4) [not null, check: `mcc ~ '^[0-9]{4}$'`, note: 'Mã ngành nghề, 4 chữ số']
+  location varchar(40) [not null, check: `location ~ '^[ -~]{1,40}$'`, note: 'Địa điểm, ASCII in được']
+  active boolean [not null, default: true, note: 'Cho phép sử dụng']
+  created_at timestamptz [not null, default: `now()`, note: 'Thời điểm tạo']
+  updated_at timestamptz [not null, default: `now()`, note: 'Thời điểm cập nhật']
+  Note: 'Đơn vị chấp nhận thanh toán POS'
+}
+
+Table terminals {
+  id uuid [pk, not null, default: `gen_random_uuid()`, note: 'Định danh bản ghi']
+  name varchar(200) [not null, check: `length(trim(name)) > 0`, note: 'Tên hiển thị của đối tượng']
+  terminal_type varchar(3) [not null, check: `terminal_type IN ('POS','ATM')`, note: 'Loại POS hoặc ATM']
+  tid varchar(8) [not null, unique, check: `tid ~ '^[ -~]{8}$'`, note: 'Mã terminal, đúng 8 ký tự ASCII in được']
+  merchant_id uuid [note: 'Merchant của POS; ATM để NULL']
+  operator_name varchar(200) [note: 'Tên đơn vị vận hành ATM']
+  acceptor_id varchar(15) [note: 'Mã đơn vị chấp nhận của ATM, 15 ký tự']
+  mcc varchar(4) [note: 'Mã ngành nghề, 4 chữ số']
+  location varchar(40) [not null, check: `location ~ '^[ -~]{1,40}$'`, note: 'Địa điểm, ASCII in được']
+  active boolean [not null, default: true, note: 'Cho phép sử dụng']
+  created_at timestamptz [not null, default: `now()`, note: 'Thời điểm tạo']
+  updated_at timestamptz [not null, default: `now()`, note: 'Thời điểm cập nhật']
+  checks {
+    `(terminal_type = 'POS' AND merchant_id IS NOT NULL AND operator_name IS NULL AND acceptor_id IS NULL AND mcc IS NULL)
+        OR (terminal_type = 'ATM' AND merchant_id IS NULL AND operator_name IS NOT NULL
+            AND acceptor_id IS NOT NULL AND mcc IS NOT NULL AND length(trim(operator_name)) > 0
+            AND acceptor_id ~ '^[ -~]{15}$' AND mcc ~ '^[0-9]{4}$')`
+  }
+  Note: 'Danh mục thiết bị POS và ATM'
+}
+
+Table test_cards {
+  id uuid [pk, not null, default: `gen_random_uuid()`, note: 'Định danh bản ghi']
+  name varchar(200) [not null, check: `length(trim(name)) > 0`, note: 'Tên hiển thị của đối tượng']
+  masked_pan varchar(32) [not null, check: `masked_pan ~ '^\*+[0-9]{4}$'`, note: 'Số thẻ che bằng dấu sao, giữ 4 số cuối']
+  protected_payload bytea [not null, note: 'PAN, expiryYymm và track2 mã hóa AES-256-GCM; không phải dữ liệu rõ']
+  active boolean [not null, default: true, note: 'Cho phép sử dụng']
+  created_by uuid [not null, note: 'Người tạo']
+  created_at timestamptz [not null, default: `now()`, note: 'Thời điểm tạo']
+  updated_at timestamptz [not null, default: `now()`, note: 'Thời điểm cập nhật']
+  Note: 'Danh mục thẻ kiểm thử với dữ liệu nhạy cảm mã hóa'
+}
+
+Table transactions {
+  id uuid [pk, not null, default: `gen_random_uuid()`, note: 'Định danh bản ghi']
+  transaction_type varchar(20) [not null, check: `transaction_type IN ('RETAIL','CASH','BALANCE_INQUIRY','MINI_STATEMENT','REVERSAL')`, note: 'RETAIL, CASH, BALANCE_INQUIRY, MINI_STATEMENT hoặc REVERSAL']
+  requested_by uuid [not null, note: 'Người yêu cầu giao dịch']
+  terminal_id uuid [not null, note: 'Thiết bị thực hiện']
+  test_card_id uuid [not null, note: 'Thẻ kiểm thử sử dụng']
+  original_transaction_id uuid [unique, note: 'Giao dịch gốc của REVERSAL; UNIQUE giới hạn một đảo trên mỗi giao dịch gốc']
+  amount_minor bigint [note: 'Số tiền nguyên theo đơn vị ứng dụng; SQL không có cột currency']
+  transaction_snapshot jsonb [not null, check: `jsonb_typeof(transaction_snapshot) = 'object'`, note: 'Snapshot requestedBy, terminal, card và settings tại lúc tạo']
+  iso_context jsonb [not null, default: '{}', check: `jsonb_typeof(iso_context) = 'object'`, note: 'Ngữ cảnh ISO: profile, acquirerId, STAN, RRN, MTI, processingCode, thời gian và timeout']
+  checks {
+    `(transaction_type IN ('RETAIL','CASH','REVERSAL') AND amount_minor IS NOT NULL AND amount_minor > 0 AND amount_minor <= 9999999999)
+        OR (transaction_type IN ('BALANCE_INQUIRY','MINI_STATEMENT') AND amount_minor IS NULL)`
+    `(transaction_type = 'REVERSAL') = (original_transaction_id IS NOT NULL)`
+    `original_transaction_id IS NULL OR original_transaction_id <> id`
+  }
+  indexes {
+    requested_by [name: 'transaction_actor', type: btree]
+    terminal_id [name: 'transaction_terminal', type: btree]
+    test_card_id [name: 'transaction_card', type: btree]
+    iso_context [name: 'transaction_iso_context', note: 'PostgreSQL USING gin; DBML không biểu diễn loại GIN bằng type' ]
+  }
+  Note: 'Thông tin gốc và snapshot giao dịch; trigger deferred yêu cầu processing và result cùng tồn tại tại commit'
+}
+
+Table transaction_processing {
+  transaction_id uuid [pk, not null, note: 'Giao dịch liên quan']
+  delivery_status varchar(30) [not null, default: 'ACCEPTED', check: `delivery_status IN
+        ('ACCEPTED','SENDING','WAITING_RESPONSE','FAILED_NOT_SENT','SENT_UNKNOWN','TIMED_OUT','RESPONSE_RECEIVED')`, note: 'Trạng thái truyền nhận; độc lập với kết quả nghiệp vụ']
+  dispatch_token uuid [note: 'Token worker nhận quyền xử lý gửi']
+  accepted_at timestamptz [not null, default: `now()`, note: 'Thời điểm tiếp nhận giao dịch']
+  send_started_at timestamptz [note: 'Thời điểm bắt đầu gửi']
+  response_deadline_at timestamptz [note: 'Hạn chờ phản hồi']
+  timed_out_at timestamptz [note: 'Thời điểm ghi nhận timeout']
+  response_received_at timestamptz [note: 'Thời điểm nhận phản hồi']
+  checks {
+    `response_deadline_at IS NULL OR (send_started_at IS NOT NULL AND response_deadline_at >= send_started_at)`
+    `delivery_status NOT IN ('SENDING','WAITING_RESPONSE','SENT_UNKNOWN','TIMED_OUT')
+        OR (send_started_at IS NOT NULL AND response_deadline_at IS NOT NULL)`
+    `delivery_status <> 'TIMED_OUT' OR timed_out_at IS NOT NULL`
+    `delivery_status <> 'RESPONSE_RECEIVED' OR response_received_at IS NOT NULL`
+  }
+  indexes {
+    (accepted_at [desc], transaction_id) [name: 'transaction_recent', type: btree]
+  }
+  Note: 'Trạng thái gửi, quyền worker và thời hạn phản hồi'
+}
+
+Table transaction_results {
+  transaction_id uuid [pk, not null, note: 'Giao dịch liên quan']
+  business_outcome varchar(20) [check: `business_outcome IN ('NOT_EVALUATED','UNKNOWN','APPROVED','DECLINED')`, note: 'Kết quả nghiệp vụ giao dịch không phải REVERSAL']
+  cash_outcome varchar(20) [check: `cash_outcome IN ('NOT_ATTEMPTED','FULL_DISPENSED','NOT_DISPENSED')`, note: 'Kết quả nhả tiền; chỉ áp dụng CASH']
+  reversal_outcome varchar(20) [check: `reversal_outcome IN ('NOT_EVALUATED','UNKNOWN','ACKNOWLEDGED','REJECTED')`, note: 'Kết quả đảo; chỉ áp dụng REVERSAL']
+  response_code varchar(2) [note: 'Mã phản hồi nghiệp vụ, tối đa 2 ký tự; SQL không kiểm tra định dạng']
+  result_message_id uuid [note: 'Bản tin nhận hợp lệ làm căn cứ kết quả']
+  result_data jsonb [check: `jsonb_typeof(result_data) = 'object'`, note: 'Dữ liệu kết quả bổ sung, như số dư hoặc sao kê']
+  review_status varchar(10) [not null, default: 'NONE', check: `review_status IN ('NONE','REQUIRED','REVIEWED')`, note: 'NONE, REQUIRED hoặc REVIEWED']
+  checks {
+    `cash_outcome IS NULL OR cash_outcome = 'NOT_ATTEMPTED' OR business_outcome = 'APPROVED'`
+  }
+  Note: 'Kết quả nghiệp vụ, nhả tiền, đảo và rà soát'
+}
+
+Table submissions {
+  id uuid [pk, not null, default: `gen_random_uuid()`, note: 'Định danh bản ghi']
+  actor_id uuid [not null, note: 'Người thực hiện; NULL được phép ở audit hệ thống']
+  idempotency_key uuid [not null, note: 'Khóa chống lặp trong phạm vi actor']
+  command_type varchar(30) [not null, check: `command_type IN ('CREATE_TRANSACTION','CREATE_REVERSAL','RECORD_CASH_RESULT')`, note: 'Loại lệnh được tiếp nhận']
+  request_hash varchar(64) [not null, check: `request_hash ~ '^[0-9a-f]{64}$'`, note: 'Hash yêu cầu dạng 64 ký tự hex thường']
+  transaction_id uuid [not null, note: 'Giao dịch liên quan']
+  result_snapshot jsonb [not null, check: `jsonb_typeof(result_snapshot) = 'object'`, note: 'Kết quả lệnh đã lưu để trả lại cho yêu cầu lặp']
+  created_at timestamptz [not null, default: `now()`, note: 'Thời điểm tạo']
+  indexes {
+    (actor_id, idempotency_key) [unique]
+  }
+  Note: 'Receipt lệnh và chống thực hiện trùng; trigger immutable_history cấm UPDATE/DELETE'
+}
+
+Table send_attempts {
+  id uuid [pk, not null, default: `gen_random_uuid()`, note: 'Định danh bản ghi']
+  transaction_id uuid [not null, unique, note: 'Giao dịch liên quan']
+  started_at timestamptz [not null, default: `now()`, note: 'Thời điểm bắt đầu lần gửi']
+  finished_at timestamptz [note: 'Thời điểm kết thúc lần gửi']
+  result varchar(20) [not null, default: 'STARTED', check: `result IN ('STARTED','WRITE_COMPLETED','FAILED_NOT_SENT','SENT_UNKNOWN')`, note: 'Mức chắc chắn của lần gửi']
+  error_code varchar(100) [note: 'Mã lỗi gửi']
+  error_summary text [note: 'Mô tả lỗi gửi']
+  checks {
+    `finished_at IS NULL OR finished_at >= started_at`
+  }
+  Note: 'Lần gửi duy nhất của mỗi giao dịch'
+}
+
+Table messages {
+  id uuid [pk, not null, default: `gen_random_uuid()`, note: 'Định danh bản ghi']
+  transaction_id uuid [note: 'Giao dịch liên quan']
+  direction varchar(10) [not null, check: `direction IN ('OUTBOUND','INBOUND')`, note: 'OUTBOUND hoặc INBOUND']
+  mti varchar(4) [check: `mti ~ '^[0-9]{4}$'`, note: 'Message Type Indicator, 4 chữ số khi có']
+  safe_fields jsonb [not null, check: `jsonb_typeof(safe_fields) = 'object'`, note: 'Các trường ISO đã lọc để lưu an toàn']
+  parse_status varchar(10) [not null, check: `parse_status IN ('VALID','INVALID','UNKNOWN')`, note: 'VALID, INVALID hoặc UNKNOWN']
+  parse_error text [note: 'Chi tiết lỗi phân tích']
+  fingerprint varchar(64) [check: `fingerprint ~ '^[0-9a-f]{64}$'`, note: 'Dấu vân tay bản tin nhận dạng hex 64 ký tự; OUTBOUND phải NULL']
+  observed_at timestamptz [not null, note: 'Thời điểm quan sát bản tin']
+  recorded_at timestamptz [not null, default: `now()`, note: 'Thời điểm ghi bản tin vào DB']
+  checks {
+    `direction <> 'OUTBOUND' OR transaction_id IS NOT NULL`
+    `direction <> 'OUTBOUND' OR fingerprint IS NULL`
+  }
+  indexes {
+    (transaction_id, recorded_at, id) [name: 'message_timeline', type: btree]
+  }
+  Note: 'Nhật ký bản tin ISO 8583 đã lọc dữ liệu; trigger immutable_history cấm UPDATE/DELETE'
+}
+
+Table events {
+  id bigint [pk, not null, increment, note: 'Định danh bản ghi; GENERATED ALWAYS AS IDENTITY']
+  transaction_id uuid [note: 'Giao dịch liên quan']
+  message_id uuid [note: 'Bản tin liên quan']
+  actor_id uuid [note: 'Người thực hiện; NULL được phép ở audit hệ thống']
+  event_type varchar(100) [not null, note: 'Loại sự kiện; không có enum CHECK toàn bộ danh mục']
+  details jsonb [not null, default: '{}', check: `jsonb_typeof(details) = 'object'`, note: 'Chi tiết sự kiện dạng object JSON']
+  occurred_at timestamptz [not null, default: `now()`, note: 'Thời điểm xảy ra sự kiện']
+  checks {
+    `event_type <> 'RESPONSE_APPLIED' OR (transaction_id IS NOT NULL AND message_id IS NOT NULL)`
+  }
+  indexes {
+    message_id [name: 'one_application_per_message', note: 'UNIQUE có điều kiện; SQL: CREATE UNIQUE INDEX one_application_per_message ON events(message_id) WHERE event_type = \'RESPONSE_APPLIED\';', type: btree]
+    (transaction_id, id) [name: 'event_timeline', type: btree]
+  }
+  Note: 'Nhật ký sự kiện nghiệp vụ và audit; trigger immutable_history cấm UPDATE/DELETE; one_application_per_message chỉ UNIQUE WHERE event_type = RESPONSE_APPLIED, không UNIQUE toàn bộ message_id'
+}
+
+Table transaction_reviews {
+  id uuid [pk, not null, default: `gen_random_uuid()`, note: 'Định danh bản ghi']
+  transaction_id uuid [not null, note: 'Giao dịch liên quan']
+  reviewed_by uuid [not null, note: 'Người rà soát']
+  action varchar(20) [not null, check: `action IN ('NOTE_ADDED','MARKED_REVIEWED')`, note: 'NOTE_ADDED hoặc MARKED_REVIEWED']
+  note varchar(2000) [not null, check: `length(trim(note)) BETWEEN 1 AND 2000`, note: 'Nội dung ghi chú bắt buộc, 1–2000 ký tự sau trim']
+  created_at timestamptz [not null, default: `now()`, note: 'Thời điểm tạo']
+  indexes {
+    (transaction_id, created_at, id) [name: 'review_timeline', type: btree]
+  }
+  Note: 'Lịch sử ghi chú và xác nhận rà soát; trigger immutable_history cấm UPDATE/DELETE'
+}
+
+Table stan_counters {
+  utc_day date [pk, not null, note: 'Ngày UTC, khóa của bộ đếm']
+  last_value integer [not null, check: `last_value BETWEEN 1 AND 999999`, note: 'STAN gần nhất trong khoảng 1–999999']
+  Note: 'Bộ đếm STAN theo ngày UTC'
+}
+
+TableGroup identity {
+  users
+}
+
+TableGroup catalog {
+  merchants
+  terminals
+  test_cards
+}
+
+TableGroup transaction_lifecycle {
+  transactions
+  transaction_processing
+  transaction_results
+  submissions
+  send_attempts
+}
+
+TableGroup journal_review {
+  messages
+  events
+  transaction_reviews
+}
+
+TableGroup iso_numbering {
+  stan_counters
+}
+
+Ref: users.created_by > users.id [delete: no action, update: no action]
+Ref: terminals.merchant_id > merchants.id [delete: no action, update: no action]
+Ref: test_cards.created_by > users.id [delete: no action, update: no action]
+Ref: transactions.requested_by > users.id [delete: no action, update: no action]
+Ref: transactions.terminal_id > terminals.id [delete: no action, update: no action]
+Ref: transactions.test_card_id > test_cards.id [delete: no action, update: no action]
+Ref: transactions.id - transactions.original_transaction_id [delete: no action, update: no action]
+Ref: transactions.id - transaction_processing.transaction_id [delete: no action, update: no action]
+Ref: transactions.id - transaction_results.transaction_id [delete: no action, update: no action]
+Ref: submissions.actor_id > users.id [delete: no action, update: no action]
+Ref: submissions.transaction_id > transactions.id [delete: no action, update: no action]
+Ref: transactions.id - send_attempts.transaction_id [delete: no action, update: no action]
+Ref: messages.transaction_id > transactions.id [delete: no action, update: no action]
+Ref: events.transaction_id > transactions.id [delete: no action, update: no action]
+Ref: events.message_id > messages.id [delete: no action, update: no action]
+Ref: events.actor_id > users.id [delete: no action, update: no action]
+Ref: transaction_reviews.transaction_id > transactions.id [delete: no action, update: no action]
+Ref: transaction_reviews.reviewed_by > users.id [delete: no action, update: no action]
+Ref: transaction_results.result_message_id > messages.id [delete: no action, update: no action]
+
+// SQL gốc cho các index không biểu diễn hoàn toàn bằng DBML:
+// CREATE UNIQUE INDEX one_application_per_message ON events(message_id) WHERE event_type = 'RESPONSE_APPLIED';
+// CREATE INDEX transaction_recent ON transaction_processing(accepted_at DESC, transaction_id);
+// CREATE INDEX transaction_iso_context ON transactions USING gin(iso_context);

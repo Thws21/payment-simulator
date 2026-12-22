@@ -1,0 +1,14 @@
+# Use with compose.v2.yaml, under the SAME acq-v2 project. Switch protocols; do not run two stacks.
+services:
+  backend:
+    environment:
+      V2_COOKIE_SECURE: 'false'
+      SERVER_SERVLET_SESSION_COOKIE_NAME: ACQV2HTTPSESSION
+      V2_WS_ALLOWED_ORIGINS: ${V2_HTTP_ALLOWED_ORIGINS:-http://localhost:8084,http://127.0.0.1:8084}
+  frontend:
+    ports: !override
+      - ${V2_HTTP_BIND:-0.0.0.0}:${V2_HTTP_PORT:-8084}:80
+    volumes: !override
+      - ./web.http.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1/healthz]

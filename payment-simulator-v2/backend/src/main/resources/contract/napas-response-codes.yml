@@ -1,0 +1,399 @@
+# NAPAS Part V Annex v1.0, main pp.9-13; compatibility pp.13-14; ATM/POS applicability pp.16-18.
+# Transcribed from approved API-CONTRACTS section 14; compatibility aliases never override main meanings.
+rows:
+  - code: "00"
+    kind: main
+    description: "Chấp thuận"
+    action: "Approve"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210", "0430"]
+  - code: "01"
+    kind: main
+    description: "Liên hệ Issuer"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "03"
+    kind: main
+    description: "Merchant không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "04"
+    kind: main
+    description: "Yêu cầu giữ thẻ"
+    action: "Pick-up"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "05"
+    kind: main
+    description: "Không thể xử lý"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "12"
+    kind: main
+    description: "Giao dịch/thông tin gốc không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "13"
+    kind: main
+    description: "Số tiền/tiền tệ không hợp lệ hoặc vượt hạn mức"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "14"
+    kind: main
+    description: "PAN/thông tin thẻ không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "15"
+    kind: main
+    description: "Không tìm thấy Issuer"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "21"
+    kind: main
+    description: "Thẻ chưa kích hoạt/không khả dụng"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "25"
+    kind: main
+    description: "Không tìm thấy giao dịch gốc"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "30"
+    kind: main
+    description: "Sai định dạng bản tin"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "34"
+    kind: main
+    description: "Nghi gian lận, yêu cầu giữ thẻ"
+    action: "Pick-up"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "39"
+    kind: main
+    description: "Không có tài khoản tín dụng"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "41"
+    kind: main
+    description: "Thẻ báo mất, yêu cầu giữ thẻ"
+    action: "Pick-up"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "43"
+    kind: main
+    description: "Thẻ bị đánh cắp, yêu cầu giữ thẻ"
+    action: "Pick-up"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "51"
+    kind: main
+    description: "Không đủ số dư"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "53"
+    kind: main
+    description: "Không có tài khoản tiết kiệm"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: []
+  - code: "54"
+    kind: main
+    description: "Thẻ/ngày hết hạn không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "55"
+    kind: main
+    description: "PIN không đúng"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "57"
+    kind: main
+    description: "Không cho phép đối với chủ thẻ"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "58"
+    kind: main
+    description: "Không cho phép đối với thiết bị"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "59"
+    kind: main
+    description: "Giao dịch nghi gian lận"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "61"
+    kind: main
+    description: "Vượt hạn mức số tiền"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "62"
+    kind: main
+    description: "Thẻ bị hạn chế"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "63"
+    kind: main
+    description: "Vi phạm bảo mật"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "64"
+    kind: main
+    description: "Số tiền không khớp giao dịch gốc"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "65"
+    kind: main
+    description: "Vượt số lần giao dịch cho phép"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "68"
+    kind: main
+    description: "Phản hồi Issuer quá hạn"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "75"
+    kind: main
+    description: "Vượt số lần thử PIN"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "76"
+    kind: main
+    description: "Tài khoản không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "84"
+    kind: main
+    description: "Lỗi kiểm tra ARQC"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: []
+  - code: "85"
+    kind: main
+    description: "Vượt ngưỡng No CVM, yêu cầu PIN"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: []
+  - code: "90"
+    kind: main
+    description: "Đang xử lý cut-off"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "91"
+    kind: main
+    description: "Issuer/switch chưa sẵn sàng hoặc chưa kết nối"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "92"
+    kind: main
+    description: "Không có đường định tuyến tới tổ chức nhận"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "94"
+    kind: main
+    description: "Giao dịch trùng"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210", "0430"]
+  - code: "96"
+    kind: main
+    description: "Lỗi hệ thống"
+    action: "Decline"
+    source: "Part V pp.9-13; ATM/POS pp.16-18"
+    mtis: ["0210"]
+  - code: "02"
+    kind: compatibility
+    description: "Liên hệ ngân hàng phát hành"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "04"
+    kind: compatibility
+    description: "Do not Honor"
+    action: "Pick-up"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "06"
+    kind: compatibility
+    description: "Terminal không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "08"
+    kind: compatibility
+    description: "Issuer timeout"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "09"
+    kind: compatibility
+    description: "Không có giao dịch gốc"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "10"
+    kind: compatibility
+    description: "Không thể reversal"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "17"
+    kind: compatibility
+    description: "Ngày capture không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "19"
+    kind: compatibility
+    description: "Lỗi hệ thống, nhập lại theo mô tả nguồn"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "20"
+    kind: compatibility
+    description: "Không có tài khoản nguồn"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "21"
+    kind: compatibility
+    description: "Không có tài khoản đích"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "22"
+    kind: compatibility
+    description: "Không có tài khoản checking"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "23"
+    kind: compatibility
+    description: "Không có tài khoản tiết kiệm"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "24"
+    kind: compatibility
+    description: "Không có tài khoản tín dụng"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "25"
+    kind: compatibility
+    description: "Không tìm thấy bản ghi"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "39"
+    kind: compatibility
+    description: "Giao dịch không được phép"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "42"
+    kind: compatibility
+    description: "Special Pickup"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "66"
+    kind: compatibility
+    description: "Vượt hạn mức acquirer"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "79"
+    kind: compatibility
+    description: "Lỗi kiểm tra khóa"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "80"
+    kind: compatibility
+    description: "Độ dài PIN không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "81"
+    kind: compatibility
+    description: "PIN block không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "82"
+    kind: compatibility
+    description: "CVV không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "83"
+    kind: compatibility
+    description: "Lỗi đồng bộ bộ đếm"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "87"
+    kind: compatibility
+    description: "Lỗi khóa PIN"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "88"
+    kind: compatibility
+    description: "Lỗi đồng bộ MAC"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "93"
+    kind: compatibility
+    description: "Acquirer không hợp lệ"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "94"
+    kind: compatibility
+    description: "Giao dịch IBFT trùng"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "98"
+    kind: compatibility
+    description: "Reversal trùng"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []
+  - code: "99"
+    kind: compatibility
+    description: "Giao dịch trùng"
+    action: "Decline"
+    source: "Part V pp.13-14; applicability unconfirmed"
+    mtis: []

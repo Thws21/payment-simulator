@@ -9,3 +9,4 @@ replay_pid*.log
 .env.*
 !.env.example
 parser-web/
+/tmp/
